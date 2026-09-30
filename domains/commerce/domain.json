@@ -1,0 +1,559 @@
+{
+  "$schema": "../../schema/domain.schema.json",
+  "id": "commerce",
+  "name": "Commerce & Retail",
+  "summary": "Online retail and marketplaces: discover products, buy them, and manage orders after purchase (tracking, returns, cancellations). Search results carry everything add_to_cart needs, so the core purchase CUJ is three calls.",
+  "exampleOrigins": ["amazon.com", "walmart.com", "ebay.com", "target.com", "etsy.com", "bestbuy.com", "temu.com"],
+  "schemaOrgTypes": ["Product", "ProductGroup", "Offer", "Order", "OrderItem", "ParcelDelivery", "MerchantReturnPolicy"],
+  "vocabularyExtensions": [
+    { "term": "Cart", "kind": "type", "rationale": "Schema.org has no shopping-cart type; 'cart' is the universal UI term and maps to a pre-Order collection of OrderItems." },
+    { "term": "Checkout", "kind": "type", "rationale": "No Schema.org type for an in-progress checkout session; it precedes an Order/OrderAction." }
+  ],
+  "entities": {
+    "ProductSummary": {
+      "type": "object",
+      "description": "Compact product card: enough to decide and to call add_to_cart without get_product.",
+      "properties": {
+        "productId": { "type": "string" },
+        "name": { "type": "string" },
+        "brand": { "type": "string" },
+        "price": { "type": "number" },
+        "priceCurrency": { "type": "string" },
+        "availability": { "type": "string", "enum": ["InStock", "LimitedAvailability", "OutOfStock", "PreOrder", "BackOrder", "InStoreOnly", "OnlineOnly"] },
+        "ratingValue": { "type": "number", "description": "Average rating 0-5." },
+        "reviewCount": { "type": "integer" },
+        "variantOptions": {
+          "type": "object",
+          "description": "Selectable options, e.g. {\"size\":[\"9\",\"10\"],\"color\":[\"Black\"]}.",
+          "additionalProperties": { "type": "array", "items": { "type": "string" } }
+        },
+        "url": { "type": "string", "format": "uri" }
+      },
+      "required": ["productId", "name", "price", "priceCurrency", "availability"]
+    },
+    "CartSummary": {
+      "type": "object",
+      "properties": {
+        "itemCount": { "type": "integer" },
+        "subtotal": { "type": "number" },
+        "priceCurrency": { "type": "string" },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "lineItemId": { "type": "string" },
+              "productId": { "type": "string" },
+              "name": { "type": "string" },
+              "variant": { "type": "object", "additionalProperties": { "type": "string" } },
+              "quantity": { "type": "integer" },
+              "price": { "type": "number" }
+            },
+            "required": ["lineItemId", "productId", "name", "quantity", "price"]
+          }
+        }
+      },
+      "required": ["itemCount", "subtotal", "priceCurrency", "items"]
+    },
+    "OrderSummary": {
+      "type": "object",
+      "description": "Order card including delivery status so 'where is my order' needs no extra call.",
+      "properties": {
+        "orderId": { "type": "string" },
+        "orderNumber": { "type": "string", "description": "Number shown to the user." },
+        "orderDate": { "type": "string", "format": "date-time" },
+        "orderStatus": { "type": "string", "enum": ["OrderProcessing", "OrderInTransit", "OrderDelivered", "OrderPickupAvailable", "OrderCancelled", "OrderReturned", "OrderPaymentDue", "OrderProblem"] },
+        "totalPrice": { "type": "number" },
+        "priceCurrency": { "type": "string" },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "orderItemId": { "type": "string" },
+              "productId": { "type": "string" },
+              "name": { "type": "string" },
+              "quantity": { "type": "integer" },
+              "returnableUntil": { "type": "string", "format": "date" }
+            },
+            "required": ["orderItemId", "name"]
+          }
+        },
+        "expectedArrivalUntil": { "type": "string", "format": "date-time" },
+        "cancellable": { "type": "boolean" }
+      },
+      "required": ["orderId", "orderNumber", "orderDate", "orderStatus", "items"]
+    }
+  },
+  "tools": [
+    {
+      "name": "search_products",
+      "title": "Search products",
+      "description": "Search the catalog by keywords with optional filters. Each result includes productId, price, availability and variantOptions — enough to call add_to_cart directly without get_product.",
+      "schemaOrg": { "action": "SearchAction", "object": "Product" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Keywords, brand, model or product type." },
+          "category": { "type": "string", "description": "Category name or path, e.g. 'Shoes > Running'." },
+          "brand": { "type": "string" },
+          "minPrice": { "type": "number" },
+          "maxPrice": { "type": "number" },
+          "minRating": { "type": "number", "minimum": 0, "maximum": 5 },
+          "inStockOnly": { "type": "boolean", "default": false },
+          "itemCondition": { "type": "string", "enum": ["NewCondition", "UsedCondition", "RefurbishedCondition"] },
+          "sort": { "type": "string", "enum": ["relevance", "price_asc", "price_desc", "rating", "newest"], "default": "relevance" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 },
+          "cursor": { "type": "string", "description": "nextCursor from a previous call." }
+        },
+        "required": ["query"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/entities/ProductSummary" } },
+          "totalResults": { "type": "integer" },
+          "nextCursor": { "type": "string" }
+        },
+        "required": ["items"]
+      },
+      "examples": [
+        {
+          "input": { "query": "nike pegasus", "sort": "price_asc" },
+          "output": {
+            "items": [
+              { "productId": "p_123", "name": "Nike Pegasus 41", "brand": "Nike", "price": 129.99, "priceCurrency": "USD", "availability": "InStock", "ratingValue": 4.6, "reviewCount": 2140, "variantOptions": { "size": ["9", "9.5", "10", "11"], "color": ["Black", "Blue"] }, "url": "https://example.com/p/p_123" }
+            ],
+            "totalResults": 37,
+            "nextCursor": "c2"
+          }
+        }
+      ]
+    },
+    {
+      "name": "get_product",
+      "title": "Get product details",
+      "description": "Full details for one product: description, specs, all variants with per-variant price/stock, shipping estimate, return policy and top reviews. Use when the user asks about details not in search results.",
+      "schemaOrg": { "action": null, "object": "Product" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "productId": { "type": "string" },
+          "include": {
+            "type": "array",
+            "description": "Optional sections to include (default all). Omit sections you don't need to save tokens.",
+            "items": { "type": "string", "enum": ["description", "specs", "variants", "shipping", "returns", "reviews"] }
+          }
+        },
+        "required": ["productId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "product": { "$ref": "#/entities/ProductSummary" },
+          "description": { "type": "string" },
+          "specs": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "value": { "type": "string" } } } },
+          "variants": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sku": { "type": "string" },
+                "options": { "type": "object", "additionalProperties": { "type": "string" } },
+                "price": { "type": "number" },
+                "availability": { "type": "string" }
+              }
+            }
+          },
+          "deliveryEstimate": { "type": "string", "description": "e.g. 'Arrives Oct 3-5'." },
+          "returnPolicy": { "type": "string", "description": "Summary of MerchantReturnPolicy." },
+          "reviews": {
+            "type": "array",
+            "items": { "type": "object", "properties": { "ratingValue": { "type": "number" }, "reviewBody": { "type": "string" } } }
+          }
+        },
+        "required": ["product"]
+      },
+      "examples": [
+        {
+          "input": { "productId": "p_123", "include": ["variants", "returns"] },
+          "output": {
+            "product": { "productId": "p_123", "name": "Nike Pegasus 41", "price": 129.99, "priceCurrency": "USD", "availability": "InStock" },
+            "variants": [{ "sku": "p_123-10-BLK", "options": { "size": "10", "color": "Black" }, "price": 129.99, "availability": "InStock" }],
+            "returnPolicy": "Free returns within 30 days."
+          }
+        }
+      ]
+    },
+    {
+      "name": "add_to_cart",
+      "title": "Add to cart",
+      "description": "Add a product to the cart, selecting variant options inline (size, color...). Returns the updated cart. Use values from variantOptions; ask the user if a required option is unknown.",
+      "schemaOrg": { "action": "AddAction", "object": "Cart" },
+      "effects": ["cart:nonEmpty"],
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "productId": { "type": "string" },
+          "variant": {
+            "type": "object",
+            "description": "Option selections, e.g. {\"size\":\"10\",\"color\":\"Black\"}.",
+            "additionalProperties": { "type": "string" }
+          },
+          "quantity": { "type": "integer", "minimum": 1, "default": 1 }
+        },
+        "required": ["productId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "cart": { "$ref": "#/entities/CartSummary" } },
+        "required": ["cart"]
+      },
+      "examples": [
+        {
+          "input": { "productId": "p_123", "variant": { "size": "10", "color": "Black" } },
+          "output": { "cart": { "itemCount": 1, "subtotal": 129.99, "priceCurrency": "USD", "items": [{ "lineItemId": "li_1", "productId": "p_123", "name": "Nike Pegasus 41", "variant": { "size": "10", "color": "Black" }, "quantity": 1, "price": 129.99 }] } }
+        }
+      ]
+    },
+    {
+      "name": "get_cart",
+      "title": "View cart",
+      "description": "Return the current cart: line items (with lineItemId), quantities and subtotal.",
+      "schemaOrg": { "action": null, "object": "Cart" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": { "type": "object", "properties": {} },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "cart": { "$ref": "#/entities/CartSummary" } },
+        "required": ["cart"]
+      },
+      "examples": [
+        {
+          "input": {},
+          "output": { "cart": { "itemCount": 2, "subtotal": 159.98, "priceCurrency": "USD", "items": [{ "lineItemId": "li_1", "productId": "p_123", "name": "Nike Pegasus 41", "quantity": 1, "price": 129.99 }, { "lineItemId": "li_2", "productId": "p_555", "name": "Running socks 3-pack", "quantity": 1, "price": 29.99 }] } }
+        }
+      ]
+    },
+    {
+      "name": "update_cart_item",
+      "title": "Change cart item quantity",
+      "description": "Change the quantity of a cart line item. Set quantity to 0 to remove it. Returns the updated cart.",
+      "schemaOrg": { "action": "UpdateAction", "object": "OrderItem" },
+      "nounRationale": "A cart line is a prospective OrderItem.",
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "lineItemId": { "type": "string" },
+          "quantity": { "type": "integer", "minimum": 0, "description": "New quantity; 0 removes the item." }
+        },
+        "required": ["lineItemId", "quantity"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "cart": { "$ref": "#/entities/CartSummary" } },
+        "required": ["cart"]
+      },
+      "examples": [
+        { "input": { "lineItemId": "li_2", "quantity": 0 }, "output": { "cart": { "itemCount": 1, "subtotal": 129.99, "priceCurrency": "USD", "items": [{ "lineItemId": "li_1", "productId": "p_123", "name": "Nike Pegasus 41", "quantity": 1, "price": 129.99 }] } } }
+      ]
+    },
+    {
+      "name": "begin_checkout",
+      "title": "Begin checkout",
+      "description": "Start checkout for the cart and open the checkout page for the user to review and pay. Returns totals, delivery estimate and a checkoutId. Does not charge the user.",
+      "schemaOrg": { "action": null, "object": "Checkout" },
+      "preconditions": ["cart:nonEmpty"],
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "promoCode": { "type": "string", "description": "Promotion or coupon code to apply." },
+          "deliveryMethod": { "type": "string", "enum": ["standard", "express", "pickup"] }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "checkoutId": { "type": "string" },
+          "subtotal": { "type": "number" },
+          "shippingPrice": { "type": "number" },
+          "tax": { "type": "number" },
+          "totalPrice": { "type": "number" },
+          "priceCurrency": { "type": "string" },
+          "deliveryEstimate": { "type": "string" },
+          "promoApplied": { "type": "boolean" },
+          "savedPaymentAvailable": { "type": "boolean", "description": "If true, place_order can complete the purchase after explicit user confirmation." },
+          "checkoutUrl": { "type": "string", "format": "uri" }
+        },
+        "required": ["checkoutId", "totalPrice", "priceCurrency", "checkoutUrl"]
+      },
+      "examples": [
+        {
+          "input": {},
+          "output": { "checkoutId": "co_77", "subtotal": 129.99, "shippingPrice": 0, "tax": 10.4, "totalPrice": 140.39, "priceCurrency": "USD", "deliveryEstimate": "Arrives Oct 3-5", "savedPaymentAvailable": true, "checkoutUrl": "https://example.com/checkout/co_77" }
+        }
+      ]
+    },
+    {
+      "name": "place_order",
+      "title": "Place order",
+      "description": "Complete a started checkout using the user's saved payment and address. Only call when the user explicitly asked to buy/place the order; the browser will ask the user to confirm.",
+      "schemaOrg": { "action": "OrderAction", "object": "Order" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": { "checkoutId": { "type": "string" } },
+        "required": ["checkoutId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": { "type": "string" },
+          "orderNumber": { "type": "string" },
+          "orderStatus": { "type": "string", "enum": ["OrderProcessing", "OrderPaymentDue", "OrderProblem"] },
+          "totalPrice": { "type": "number" },
+          "priceCurrency": { "type": "string" },
+          "expectedArrivalUntil": { "type": "string", "format": "date-time" }
+        },
+        "required": ["orderId", "orderNumber", "orderStatus"]
+      },
+      "examples": [
+        { "input": { "checkoutId": "co_77" }, "output": { "orderId": "o_789", "orderNumber": "112-4455", "orderStatus": "OrderProcessing", "totalPrice": 140.39, "priceCurrency": "USD", "expectedArrivalUntil": "2026-10-05T20:00:00-07:00" } }
+      ]
+    },
+    {
+      "name": "list_orders",
+      "title": "List my orders",
+      "description": "List the user's orders, newest first, with status, items (orderItemId, returnableUntil), expected arrival and whether each can be cancelled. Answers 'where is my order' in one call.",
+      "schemaOrg": { "action": null, "object": "Order" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Filter by product name or order number." },
+          "orderStatus": { "type": "string", "enum": ["open", "delivered", "cancelled", "returned", "all"], "default": "all" },
+          "sinceDate": { "type": "string", "format": "date" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 },
+          "cursor": { "type": "string" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "orders": { "type": "array", "items": { "$ref": "#/entities/OrderSummary" } },
+          "nextCursor": { "type": "string" }
+        },
+        "required": ["orders"]
+      },
+      "examples": [
+        {
+          "input": { "query": "pegasus" },
+          "output": { "orders": [{ "orderId": "o_789", "orderNumber": "112-4455", "orderDate": "2026-09-28T10:02:00-07:00", "orderStatus": "OrderInTransit", "totalPrice": 140.39, "priceCurrency": "USD", "items": [{ "orderItemId": "oi_1", "productId": "p_123", "name": "Nike Pegasus 41", "quantity": 1, "returnableUntil": "2026-11-04" }], "expectedArrivalUntil": "2026-10-05T20:00:00-07:00", "cancellable": false }] }
+        }
+      ]
+    },
+    {
+      "name": "track_order",
+      "title": "Track order",
+      "description": "Detailed shipment tracking for one order: carrier, tracking number and scan events. Accepts an order id or the order number shown to the user (works for guest orders).",
+      "schemaOrg": { "action": "TrackAction", "object": "Order" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": { "type": "string", "description": "Order id or order number." },
+          "email": { "type": "string", "format": "email", "description": "Required by some sites for guest orders." }
+        },
+        "required": ["orderId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": { "type": "string" },
+          "orderStatus": { "type": "string" },
+          "carrier": { "type": "string" },
+          "trackingNumber": { "type": "string" },
+          "trackingUrl": { "type": "string", "format": "uri" },
+          "expectedArrivalUntil": { "type": "string", "format": "date-time" },
+          "events": {
+            "type": "array",
+            "items": { "type": "object", "properties": { "date": { "type": "string", "format": "date-time" }, "location": { "type": "string" }, "status": { "type": "string" } } }
+          }
+        },
+        "required": ["orderId", "orderStatus"]
+      },
+      "examples": [
+        { "input": { "orderId": "112-4455" }, "output": { "orderId": "o_789", "orderStatus": "OrderInTransit", "carrier": "UPS", "trackingNumber": "1Z999AA10123456784", "expectedArrivalUntil": "2026-10-05T20:00:00-07:00", "events": [{ "date": "2026-09-30T06:10:00-07:00", "location": "Oakland, CA", "status": "Out for delivery" }] } }
+      ]
+    },
+    {
+      "name": "return_order_items",
+      "title": "Return items",
+      "description": "Start a return for items from a delivered order. Returns the refund estimate and return label / drop-off instructions.",
+      "schemaOrg": { "action": "ReturnAction", "object": "Order" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": { "type": "string" },
+          "items": {
+            "type": "array",
+            "description": "Order lines to return (orderItemId from list_orders).",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "properties": { "orderItemId": { "type": "string" }, "quantity": { "type": "integer", "minimum": 1, "default": 1 } },
+              "required": ["orderItemId"]
+            }
+          },
+          "reason": { "type": "string", "enum": ["too_small", "too_large", "damaged", "not_as_described", "changed_mind", "other"] },
+          "returnMethod": { "type": "string", "enum": ["drop_off", "pickup", "mail"], "default": "drop_off" }
+        },
+        "required": ["orderId", "items", "reason"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "returnId": { "type": "string" },
+          "refund": { "$ref": "common#/entities/PriceSpecification" },
+          "returnLabelUrl": { "type": "string", "format": "uri" },
+          "returnBy": { "type": "string", "format": "date" },
+          "instructions": { "type": "string" }
+        },
+        "required": ["returnId"]
+      },
+      "examples": [
+        { "input": { "orderId": "o_789", "items": [{ "orderItemId": "oi_1" }], "reason": "too_small" }, "output": { "returnId": "rt_9", "refund": { "price": 129.99, "priceCurrency": "USD" }, "returnLabelUrl": "https://example.com/returns/rt_9/label", "returnBy": "2026-10-20", "instructions": "Drop off at any UPS Store." } }
+      ]
+    },
+    {
+      "name": "cancel_order",
+      "title": "Cancel order",
+      "description": "Cancel an order (or specific items) that has not shipped. Check `cancellable` from list_orders first.",
+      "schemaOrg": { "action": "CancelAction", "object": "Order" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": { "type": "string" },
+          "orderItemIds": { "type": "array", "items": { "type": "string" }, "description": "Cancel only these items; omit to cancel the whole order." },
+          "reason": { "type": "string" }
+        },
+        "required": ["orderId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": { "type": "string" },
+          "orderStatus": { "type": "string", "enum": ["OrderCancelled", "OrderProcessing", "OrderProblem"] },
+          "refund": { "$ref": "common#/entities/PriceSpecification" }
+        },
+        "required": ["orderId", "orderStatus"]
+      },
+      "examples": [
+        { "input": { "orderId": "o_790" }, "output": { "orderId": "o_790", "orderStatus": "OrderCancelled", "refund": { "price": 24.5, "priceCurrency": "USD" } } }
+      ]
+    }
+  ],
+  "cujs": [
+    {
+      "id": "buy-product",
+      "title": "Find a product and go to checkout",
+      "description": "Search results include variantOptions, so the agent can add the right size/color directly and hand the user a ready checkout.",
+      "prevalence": "high",
+      "userProvides": ["query", "variant"],
+      "goal": { "tool": "begin_checkout" },
+      "path": [
+        { "tool": "search_products", "args": { "query": "$user.query" } },
+        { "tool": "add_to_cart", "args": { "productId": "$steps.0.items.0.productId", "variant": "$user.variant" } },
+        { "tool": "begin_checkout" }
+      ]
+    },
+    {
+      "id": "buy-product-saved-payment",
+      "title": "Buy a product end-to-end with saved payment",
+      "prevalence": "medium",
+      "userProvides": ["query", "variant"],
+      "goal": { "tool": "place_order" },
+      "path": [
+        { "tool": "search_products", "args": { "query": "$user.query" } },
+        { "tool": "add_to_cart", "args": { "productId": "$steps.0.items.0.productId", "variant": "$user.variant" } },
+        { "tool": "begin_checkout" },
+        { "tool": "place_order", "args": { "checkoutId": "$steps.2.checkoutId" } }
+      ]
+    },
+    {
+      "id": "research-product",
+      "title": "Research a product's details, reviews or return policy",
+      "prevalence": "high",
+      "userProvides": ["query"],
+      "goal": { "tool": "get_product" },
+      "path": [
+        { "tool": "search_products", "args": { "query": "$user.query" } },
+        { "tool": "get_product", "args": { "productId": "$steps.0.items.0.productId" } }
+      ]
+    },
+    {
+      "id": "add-viewed-product",
+      "title": "Add the product on screen to the cart",
+      "description": "productId comes from the page (common#get_current_page) or the conversation.",
+      "prevalence": "high",
+      "userProvides": ["productId", "variant"],
+      "path": [{ "tool": "add_to_cart", "args": { "productId": "$user.productId", "variant": "$user.variant" } }]
+    },
+    {
+      "id": "check-order-status",
+      "title": "Where is my order?",
+      "description": "list_orders carries orderStatus and expectedArrivalUntil, so one call answers it.",
+      "prevalence": "high",
+      "userProvides": ["query"],
+      "path": [{ "tool": "list_orders", "args": { "query": "$user.query" } }]
+    },
+    {
+      "id": "track-order-by-number",
+      "title": "Track an order by order number (incl. guest)",
+      "prevalence": "medium",
+      "userProvides": ["orderId"],
+      "path": [{ "tool": "track_order", "args": { "orderId": "$user.orderId" } }]
+    },
+    {
+      "id": "return-item",
+      "title": "Return an item",
+      "prevalence": "medium",
+      "userProvides": ["query", "reason"],
+      "path": [
+        { "tool": "list_orders", "args": { "query": "$user.query", "orderStatus": "delivered" } },
+        { "tool": "return_order_items", "args": { "orderId": "$steps.0.orders.0.orderId", "items": [{ "orderItemId": "$steps.0.orders.0.items.0.orderItemId" }], "reason": "$user.reason" } }
+      ]
+    },
+    {
+      "id": "cancel-order",
+      "title": "Cancel an order that hasn't shipped",
+      "prevalence": "medium",
+      "userProvides": ["query"],
+      "path": [
+        { "tool": "list_orders", "args": { "query": "$user.query", "orderStatus": "open" } },
+        { "tool": "cancel_order", "args": { "orderId": "$steps.0.orders.0.orderId" } }
+      ]
+    },
+    {
+      "id": "edit-cart",
+      "title": "Remove or change an item in the cart",
+      "prevalence": "medium",
+      "userProvides": ["quantity"],
+      "path": [
+        { "tool": "get_cart" },
+        { "tool": "update_cart_item", "args": { "lineItemId": "$steps.0.cart.items.0.lineItemId", "quantity": "$user.quantity" } }
+      ]
+    }
+  ]
+}

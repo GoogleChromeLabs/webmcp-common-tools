@@ -1,0 +1,393 @@
+{
+  "$schema": "../../schema/domain.schema.json",
+  "id": "real-estate",
+  "name": "Real Estate",
+  "summary": "Homes for sale and rent: search listings, research one, save it, get alerts, book tours, contact the agent, and estimate home value and mortgage payments. Search results carry price, beds, baths, size and address, so a tour or agent contact follows a single search; tours are Reservations managed with the shared common tools.",
+  "exampleOrigins": ["zillow.com", "realtor.com", "redfin.com", "craigslist.org"],
+  "schemaOrgTypes": ["RealEstateListing", "Residence", "Accommodation", "RealEstateAgent", "Reservation", "MortgageLoan", "PostalAddress"],
+  "vocabularyExtensions": [],
+  "entities": {
+    "ListingSummary": {
+      "type": "object",
+      "description": "Listing card: enough to shortlist and to call schedule_tour or contact_agent without get_listing.",
+      "properties": {
+        "listingId": { "type": "string" },
+        "address": { "$ref": "common#/entities/PostalAddress" },
+        "price": { "type": "number", "description": "List price, monthly rent, or sold price." },
+        "priceCurrency": { "type": "string" },
+        "listingStatus": { "type": "string", "enum": ["for_sale", "for_rent", "pending", "sold"] },
+        "homeType": { "type": "string", "enum": ["house", "condo", "townhouse", "apartment", "multi_family", "land", "manufactured"] },
+        "numberOfBedrooms": { "type": "number" },
+        "numberOfBathroomsTotal": { "type": "number" },
+        "floorSize": { "type": "number", "description": "Interior area in sq ft (m² on metric sites)." },
+        "datePosted": { "type": "string", "format": "date" },
+        "image": { "type": "string", "format": "uri" },
+        "url": { "type": "string", "format": "uri" }
+      },
+      "required": ["listingId", "address", "price", "priceCurrency", "listingStatus"]
+    }
+  },
+  "tools": [
+    {
+      "name": "search_listings",
+      "title": "Search homes",
+      "description": "Search homes for sale, for rent or recently sold in a location, with optional price, bed/bath, home type and size filters. Each result has listingId, price, beds, baths, floorSize and address — enough to schedule_tour or contact_agent directly.",
+      "schemaOrg": { "action": "SearchAction", "object": "RealEstateListing" },
+      "nounRationale": "Plural of 'listing' (RealEstateListing) per naming.md; the lint's plural check only strips 's' for exact type matches.",
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": { "type": "string", "description": "City, neighborhood, ZIP or street address." },
+          "listingStatus": { "type": "string", "enum": ["for_sale", "for_rent", "sold"], "default": "for_sale" },
+          "minPrice": { "type": "number" },
+          "maxPrice": { "type": "number" },
+          "minBedrooms": { "type": "integer", "minimum": 0 },
+          "minBathrooms": { "type": "number", "minimum": 0 },
+          "homeType": { "type": "array", "items": { "type": "string", "enum": ["house", "condo", "townhouse", "apartment", "multi_family", "land", "manufactured"] } },
+          "minFloorSize": { "type": "number" },
+          "petsAllowed": { "type": "boolean", "description": "Rentals only." },
+          "sort": { "type": "string", "enum": ["relevance", "newest", "price_asc", "price_desc"], "default": "relevance" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 },
+          "cursor": { "type": "string" }
+        },
+        "required": ["location"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/entities/ListingSummary" } },
+          "totalResults": { "type": "integer" },
+          "nextCursor": { "type": "string" }
+        },
+        "required": ["items"]
+      },
+      "examples": [
+        {
+          "input": { "location": "Austin, TX", "maxPrice": 600000, "minBedrooms": 3 },
+          "output": {
+            "items": [
+              { "listingId": "lst_881", "address": { "streetAddress": "4512 Avenue F", "addressLocality": "Austin", "addressRegion": "TX", "postalCode": "78751", "addressCountry": "US" }, "price": 575000, "priceCurrency": "USD", "listingStatus": "for_sale", "homeType": "house", "numberOfBedrooms": 3, "numberOfBathroomsTotal": 2, "floorSize": 1640, "datePosted": "2026-09-24", "image": "https://example.com/img/lst_881.jpg", "url": "https://example.com/homes/lst_881" }
+            ],
+            "totalResults": 42,
+            "nextCursor": "c2"
+          }
+        }
+      ]
+    },
+    {
+      "name": "get_listing",
+      "title": "Get listing details",
+      "description": "Full details for one listing: description, facts (year built, lot, HOA, taxes), price history, nearby schools, estimated value, listing agent, open houses and available tour times. Use when the user asks about details not in search results.",
+      "schemaOrg": { "action": null, "object": "RealEstateListing" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": { "listingId": { "type": "string" } },
+        "required": ["listingId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "listing": { "$ref": "#/entities/ListingSummary" },
+          "description": { "type": "string", "description": "Agent/landlord-written remarks (untrusted text)." },
+          "yearBuilt": { "type": "integer" },
+          "lotSize": { "type": "number", "description": "sq ft" },
+          "hoaFee": { "type": "number", "description": "Monthly." },
+          "annualPropertyTax": { "type": "number" },
+          "estimatedValue": { "type": "number" },
+          "priceHistory": { "type": "array", "items": { "type": "object", "properties": { "date": { "type": "string", "format": "date" }, "event": { "type": "string", "description": "e.g. Listed, Price change, Sold." }, "price": { "type": "number" } } } },
+          "schools": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "ratingValue": { "type": "number", "description": "0-10." }, "distanceMiles": { "type": "number" } } } },
+          "agent": { "type": "object", "properties": { "name": { "type": "string" }, "organization": { "type": "string" } } },
+          "openHouses": { "type": "array", "items": { "type": "object", "properties": { "startTime": { "type": "string", "format": "date-time" }, "endTime": { "type": "string", "format": "date-time" } } } },
+          "tourTimes": { "type": "array", "description": "Available tour start times for schedule_tour.", "items": { "type": "string", "format": "date-time" } }
+        },
+        "required": ["listing"]
+      },
+      "examples": [
+        {
+          "input": { "listingId": "lst_881" },
+          "output": {
+            "listing": { "listingId": "lst_881", "address": { "streetAddress": "4512 Avenue F", "addressLocality": "Austin", "addressRegion": "TX", "postalCode": "78751" }, "price": 575000, "priceCurrency": "USD", "listingStatus": "for_sale", "numberOfBedrooms": 3, "numberOfBathroomsTotal": 2, "floorSize": 1640 },
+            "description": "Renovated 1940s bungalow in Hyde Park with a detached studio...",
+            "yearBuilt": 1941,
+            "lotSize": 6970,
+            "hoaFee": 0,
+            "annualPropertyTax": 11200,
+            "estimatedValue": 568000,
+            "priceHistory": [{ "date": "2026-09-24", "event": "Listed", "price": 599000 }, { "date": "2026-09-29", "event": "Price change", "price": 575000 }],
+            "schools": [{ "name": "Lee Elementary", "ratingValue": 8, "distanceMiles": 0.4 }],
+            "agent": { "name": "Dana Ortiz", "organization": "Hyde Park Realty" },
+            "tourTimes": ["2026-10-03T14:00:00-05:00", "2026-10-03T15:00:00-05:00", "2026-10-04T11:00:00-05:00"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "save_listing",
+      "title": "Save home",
+      "description": "Save (favorite) a listing to the user's saved homes so they get price and status updates, or unsave it with saved=false.",
+      "schemaOrg": { "action": "BookmarkAction", "object": "RealEstateListing" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "listingId": { "type": "string" },
+          "saved": { "type": "boolean", "default": true }
+        },
+        "required": ["listingId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "listingId": { "type": "string" }, "saved": { "type": "boolean" } },
+        "required": ["listingId", "saved"]
+      },
+      "examples": [{ "input": { "listingId": "lst_881" }, "output": { "listingId": "lst_881", "saved": true } }]
+    },
+    {
+      "name": "create_listing_alert",
+      "title": "Save search and get alerts",
+      "description": "Save a home search so the user is notified about new listings and price drops matching it. Takes the same core filters as search_listings.",
+      "schemaOrg": { "action": "CreateAction", "object": "SearchAction" },
+      "nounRationale": "A listing alert is a saved, recurring SearchAction over RealEstateListings; Schema.org has no saved-search or alert type.",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": { "type": "string", "description": "City, neighborhood or ZIP." },
+          "listingStatus": { "type": "string", "enum": ["for_sale", "for_rent"], "default": "for_sale" },
+          "minPrice": { "type": "number" },
+          "maxPrice": { "type": "number" },
+          "minBedrooms": { "type": "integer", "minimum": 0 },
+          "homeType": { "type": "array", "items": { "type": "string", "enum": ["house", "condo", "townhouse", "apartment", "multi_family", "land", "manufactured"] } },
+          "frequency": { "type": "string", "enum": ["instant", "daily", "weekly"], "default": "instant" }
+        },
+        "required": ["location"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "alertId": { "type": "string" },
+          "name": { "type": "string" },
+          "frequency": { "type": "string" },
+          "matchingCount": { "type": "integer" }
+        },
+        "required": ["alertId"]
+      },
+      "examples": [
+        { "input": { "location": "Austin, TX", "maxPrice": 600000, "minBedrooms": 3, "frequency": "daily" }, "output": { "alertId": "al_31", "name": "Austin, TX · 3+ bd · up to $600K", "frequency": "daily", "matchingCount": 42 } }
+      ]
+    },
+    {
+      "name": "schedule_tour",
+      "title": "Schedule a tour",
+      "description": "Book an in-person or video tour of a listing at the user's preferred time (tourTimes from get_listing, if known), sharing their saved contact details with the agent. Returns a reservationId manageable with list_reservations / cancel_reservation.",
+      "schemaOrg": { "action": "ScheduleAction", "object": "Reservation" },
+      "nounRationale": "A home tour (showing) is a Reservation of a time slot with the listing agent; Schema.org has no tour/showing type.",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "listingId": { "type": "string" },
+          "startTime": { "type": "string", "format": "date-time", "description": "Preferred tour start, ISO 8601 with offset." },
+          "tourType": { "type": "string", "enum": ["in_person", "video"], "default": "in_person" },
+          "note": { "type": "string", "description": "Optional note for the agent." }
+        },
+        "required": ["listingId", "startTime"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "reservationId": { "type": "string" },
+          "reservationStatus": { "type": "string", "enum": ["ReservationConfirmed", "ReservationPending"] },
+          "startTime": { "type": "string", "format": "date-time" },
+          "agentName": { "type": "string" }
+        },
+        "required": ["reservationId", "reservationStatus", "startTime"]
+      },
+      "examples": [
+        { "input": { "listingId": "lst_881", "startTime": "2026-10-03T14:00:00-05:00" }, "output": { "reservationId": "tour_52", "reservationStatus": "ReservationConfirmed", "startTime": "2026-10-03T14:00:00-05:00", "agentName": "Dana Ortiz" } }
+      ]
+    },
+    {
+      "name": "contact_agent",
+      "title": "Contact agent",
+      "description": "Send the user's question and saved contact details to the listing agent, landlord or property manager for a listing. This shares personal information with a third party, so only call when the user asked to reach out.",
+      "schemaOrg": { "action": "CommunicateAction", "object": "RealEstateAgent" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "listingId": { "type": "string" },
+          "message": { "type": "string", "description": "The user's question or request, in their words." },
+          "moveInDate": { "type": "string", "format": "date", "description": "Rentals only." }
+        },
+        "required": ["listingId", "message"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "sent": { "type": "boolean" },
+          "agentName": { "type": "string" },
+          "expectedResponse": { "type": "string", "description": "e.g. 'Usually replies within 2 hours'." }
+        },
+        "required": ["sent"]
+      },
+      "examples": [
+        { "input": { "listingId": "lst_881", "message": "Is the detached studio permitted? Any offers yet?" }, "output": { "sent": true, "agentName": "Dana Ortiz", "expectedResponse": "Usually replies within 2 hours" } }
+      ]
+    },
+    {
+      "name": "get_home_valuation",
+      "title": "Estimate home value",
+      "description": "Automated estimate of a home's market value and rent for any address (listed or not), with range, last sale and recent comparable sales (listingIds).",
+      "schemaOrg": { "action": null, "object": "Residence" },
+      "nounRationale": "'home value' is the universal UI term for an estimate about a Residence, which may be off-market (hence not 'listing'); Schema.org has no valuation type.",
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "address": { "type": "string", "description": "Full street address." }
+        },
+        "required": ["address"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "address": { "$ref": "common#/entities/PostalAddress" },
+          "estimatedValue": { "type": "number" },
+          "valueRangeLow": { "type": "number" },
+          "valueRangeHigh": { "type": "number" },
+          "rentEstimate": { "type": "number", "description": "Monthly." },
+          "priceCurrency": { "type": "string" },
+          "lastSoldPrice": { "type": "number" },
+          "lastSoldDate": { "type": "string", "format": "date" },
+          "comparableSales": { "type": "array", "items": { "type": "object", "properties": { "listingId": { "type": "string" }, "streetAddress": { "type": "string" }, "price": { "type": "number" }, "soldDate": { "type": "string", "format": "date" } } } }
+        },
+        "required": ["estimatedValue", "priceCurrency"]
+      },
+      "examples": [
+        {
+          "input": { "address": "1208 Maple St, Portland, OR 97214" },
+          "output": { "address": { "streetAddress": "1208 Maple St", "addressLocality": "Portland", "addressRegion": "OR", "postalCode": "97214" }, "estimatedValue": 712000, "valueRangeLow": 676000, "valueRangeHigh": 748000, "rentEstimate": 3450, "priceCurrency": "USD", "lastSoldPrice": 540000, "lastSoldDate": "2019-06-12", "comparableSales": [{ "listingId": "lst_702", "streetAddress": "1150 SE 24th Ave", "price": 725000, "soldDate": "2026-08-30" }] }
+        }
+      ]
+    },
+    {
+      "name": "get_mortgage_estimate",
+      "title": "Estimate mortgage payment",
+      "description": "Estimate the monthly payment (principal & interest, taxes, insurance, HOA, PMI) for a listing or a home price, using current rates unless interestRate is given.",
+      "schemaOrg": { "action": null, "object": "MortgageLoan" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "listingId": { "type": "string", "description": "Prefills price, tax and HOA." },
+          "homePrice": { "type": "number", "description": "Use when there is no listingId." },
+          "downPaymentPercent": { "type": "number", "minimum": 0, "maximum": 100, "default": 20 },
+          "loanTermYears": { "type": "integer", "enum": [10, 15, 20, 30], "default": 30 },
+          "interestRate": { "type": "number", "description": "Annual %, e.g. 6.25." }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "monthlyPayment": { "type": "number" },
+          "principalAndInterest": { "type": "number" },
+          "propertyTax": { "type": "number" },
+          "homeInsurance": { "type": "number" },
+          "hoaFee": { "type": "number" },
+          "mortgageInsurance": { "type": "number" },
+          "loanAmount": { "type": "number" },
+          "interestRate": { "type": "number" },
+          "priceCurrency": { "type": "string" }
+        },
+        "required": ["monthlyPayment", "loanAmount", "interestRate", "priceCurrency"]
+      },
+      "examples": [
+        { "input": { "listingId": "lst_881", "downPaymentPercent": 10 }, "output": { "monthlyPayment": 4418, "principalAndInterest": 3248, "propertyTax": 933, "homeInsurance": 145, "hoaFee": 0, "mortgageInsurance": 92, "loanAmount": 517500, "interestRate": 6.3, "priceCurrency": "USD" } }
+      ]
+    },
+    { "$ref": "common#list_reservations", "description": "List the user's upcoming home tours (and other reservations) with status and times. Supplies reservationId for cancel_reservation." },
+    { "$ref": "common#cancel_reservation" }
+  ],
+  "cujs": [
+    {
+      "id": "search-homes",
+      "title": "Find homes for sale or rent matching criteria",
+      "prevalence": "high",
+      "userProvides": ["location", "maxPrice", "minBedrooms"],
+      "path": [{ "tool": "search_listings", "args": { "location": "$user.location", "maxPrice": "$user.maxPrice", "minBedrooms": "$user.minBedrooms" } }]
+    },
+    {
+      "id": "research-listing",
+      "title": "Look into a home's history, schools or HOA",
+      "prevalence": "high",
+      "userProvides": ["location"],
+      "path": [
+        { "tool": "search_listings", "args": { "location": "$user.location" } },
+        { "tool": "get_listing", "args": { "listingId": "$steps.0.items.0.listingId" } }
+      ]
+    },
+    {
+      "id": "schedule-tour",
+      "title": "Book a tour of a home",
+      "description": "Searching by street address resolves the listingId; tour time comes from the user.",
+      "prevalence": "high",
+      "userProvides": ["location", "startTime"],
+      "path": [
+        { "tool": "search_listings", "args": { "location": "$user.location" } },
+        { "tool": "schedule_tour", "args": { "listingId": "$steps.0.items.0.listingId", "startTime": "$user.startTime" } }
+      ]
+    },
+    {
+      "id": "contact-agent",
+      "title": "Ask the agent or landlord about the home on screen",
+      "prevalence": "medium",
+      "userProvides": ["listingId", "message"],
+      "path": [{ "tool": "contact_agent", "args": { "listingId": "$user.listingId", "message": "$user.message" } }]
+    },
+    {
+      "id": "save-listing",
+      "title": "Save the home on screen",
+      "prevalence": "medium",
+      "userProvides": ["listingId"],
+      "path": [{ "tool": "save_listing", "args": { "listingId": "$user.listingId" } }]
+    },
+    {
+      "id": "create-listing-alert",
+      "title": "Get alerts for new homes matching a search",
+      "prevalence": "medium",
+      "userProvides": ["location", "maxPrice", "minBedrooms"],
+      "path": [{ "tool": "create_listing_alert", "args": { "location": "$user.location", "maxPrice": "$user.maxPrice", "minBedrooms": "$user.minBedrooms" } }]
+    },
+    {
+      "id": "estimate-home-value",
+      "title": "What is my home worth?",
+      "prevalence": "high",
+      "userProvides": ["address"],
+      "path": [{ "tool": "get_home_valuation", "args": { "address": "$user.address" } }]
+    },
+    {
+      "id": "estimate-mortgage",
+      "title": "Estimate the monthly payment for a home",
+      "prevalence": "medium",
+      "userProvides": ["listingId", "downPaymentPercent"],
+      "path": [{ "tool": "get_mortgage_estimate", "args": { "listingId": "$user.listingId", "downPaymentPercent": "$user.downPaymentPercent" } }]
+    },
+    {
+      "id": "cancel-tour",
+      "title": "Cancel an upcoming home tour",
+      "prevalence": "low",
+      "userProvides": ["query"],
+      "path": [
+        { "tool": "list_reservations", "args": { "timeframe": "upcoming", "query": "$user.query" } },
+        { "tool": "cancel_reservation", "args": { "reservationId": "$steps.0.reservations.0.reservationId" } }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,302 @@
+{
+  "$schema": "../../schema/domain.schema.json",
+  "id": "weather",
+  "name": "Weather",
+  "summary": "Weather sites and portals: current conditions, hourly and daily forecasts, severe-weather alerts and air quality. Every tool takes a free-text location (city, postal code, saved name or 'current location'), and one forecast call returns current conditions, hourly/daily periods and active alert headlines, so 'do I need an umbrella?' is a single call.",
+  "exampleOrigins": ["weather.com", "accuweather.com", "msn.com", "yandex.ru"],
+  "schemaOrgTypes": ["WeatherForecast", "WeatherAlert", "Observation", "Place"],
+  "vocabularyExtensions": [
+    { "term": "WeatherForecast", "kind": "type", "rationale": "Schema.org has no weather or forecast type; a forecast is a time series of predicted conditions for a Place (current + hourly + daily periods)." },
+    { "term": "WeatherAlert", "kind": "type", "rationale": "No Schema.org type for official hazard warnings (watch/warning/advisory with severity, area and validity). SpecialAnnouncement is scoped to organisational updates (e.g. COVID-19) and lacks severity/expiry semantics." }
+  ],
+  "entities": {
+    "AlertSummary": {
+      "type": "object",
+      "properties": {
+        "alertId": { "type": "string" },
+        "headline": { "type": "string", "description": "e.g. 'Flood Watch until Thu 8 PM'." },
+        "severity": { "type": "string", "enum": ["minor", "moderate", "severe", "extreme"] },
+        "expires": { "type": "string", "format": "date-time" }
+      },
+      "required": ["alertId", "headline", "severity"]
+    }
+  },
+  "tools": [
+    {
+      "name": "get_weather_forecast",
+      "title": "Get weather forecast",
+      "description": "Current conditions plus hourly and/or daily forecast for a location, with active alert headlines. One call answers 'is it raining', 'do I need an umbrella at 5pm' or 'what's the weekend like'. Set hourly=true for times within the next 48h; set days to cover the date asked about.",
+      "schemaOrg": { "action": null, "object": "WeatherForecast" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": { "type": "string", "description": "City, postal code, address, saved location name (e.g. 'Home') or 'current location'." },
+          "days": { "type": "integer", "minimum": 1, "maximum": 15, "default": 3, "description": "Daily periods to return, starting today." },
+          "hourly": { "type": "boolean", "default": false, "description": "Include the next 48 hourly periods." },
+          "unitSystem": { "type": "string", "enum": ["metric", "imperial"] }
+        },
+        "required": ["location"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "location": { "type": "string", "description": "Resolved place name, e.g. 'Seattle, WA'." },
+          "unitSystem": { "type": "string" },
+          "current": {
+            "type": "object",
+            "properties": {
+              "temperature": { "type": "number" },
+              "feelsLike": { "type": "number" },
+              "conditions": { "type": "string", "description": "e.g. 'Light rain'." },
+              "humidity": { "type": "number", "description": "Percent." },
+              "windSpeed": { "type": "number" },
+              "uvIndex": { "type": "number" },
+              "nextHourSummary": { "type": "string", "description": "Minute-level nowcast, e.g. 'Rain stopping in 20 min'." }
+            },
+            "required": ["temperature", "conditions"]
+          },
+          "hourly": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "time": { "type": "string", "format": "date-time" },
+                "temperature": { "type": "number" },
+                "conditions": { "type": "string" },
+                "precipitationProbability": { "type": "number", "description": "Percent." }
+              },
+              "required": ["time", "temperature", "precipitationProbability"]
+            }
+          },
+          "daily": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": { "type": "string", "format": "date" },
+                "temperatureMax": { "type": "number" },
+                "temperatureMin": { "type": "number" },
+                "conditions": { "type": "string" },
+                "precipitationProbability": { "type": "number", "description": "Percent." },
+                "sunrise": { "type": "string", "format": "date-time" },
+                "sunset": { "type": "string", "format": "date-time" }
+              },
+              "required": ["date", "temperatureMax", "temperatureMin", "precipitationProbability"]
+            }
+          },
+          "alerts": { "type": "array", "items": { "$ref": "#/entities/AlertSummary" } }
+        },
+        "required": ["location", "current", "daily"]
+      },
+      "examples": [
+        {
+          "input": { "location": "Seattle", "days": 4, "hourly": true },
+          "output": {
+            "location": "Seattle, WA",
+            "unitSystem": "imperial",
+            "current": { "temperature": 58, "feelsLike": 56, "conditions": "Light rain", "humidity": 88, "windSpeed": 9, "uvIndex": 1, "nextHourSummary": "Light rain ending in 25 min" },
+            "hourly": [
+              { "time": "2026-09-30T17:00:00-07:00", "temperature": 57, "conditions": "Showers", "precipitationProbability": 70 },
+              { "time": "2026-09-30T18:00:00-07:00", "temperature": 55, "conditions": "Cloudy", "precipitationProbability": 30 }
+            ],
+            "daily": [
+              { "date": "2026-09-30", "temperatureMax": 61, "temperatureMin": 50, "conditions": "Showers", "precipitationProbability": 80, "sunrise": "2026-09-30T07:05:00-07:00", "sunset": "2026-09-30T18:51:00-07:00" },
+              { "date": "2026-10-03", "temperatureMax": 66, "temperatureMin": 49, "conditions": "Mostly sunny", "precipitationProbability": 10 }
+            ],
+            "alerts": [{ "alertId": "al_wa_331", "headline": "Wind Advisory until Thu 5 AM", "severity": "moderate", "expires": "2026-10-01T05:00:00-07:00" }]
+          }
+        }
+      ]
+    },
+    {
+      "name": "get_weather_alerts",
+      "title": "Get weather alerts",
+      "description": "Full text of active official watches, warnings and advisories for a location: area, timing and what to do. Use when the user asks about severe weather or wants details behind an alert headline from get_weather_forecast.",
+      "schemaOrg": { "action": null, "object": "WeatherAlert" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": { "type": "string", "description": "City, postal code, saved location name or 'current location'." },
+          "minSeverity": { "type": "string", "enum": ["minor", "moderate", "severe", "extreme"] }
+        },
+        "required": ["location"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "alerts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "alertId": { "type": "string" },
+                "headline": { "type": "string" },
+                "severity": { "type": "string" },
+                "areaServed": { "type": "string" },
+                "validFrom": { "type": "string", "format": "date-time" },
+                "expires": { "type": "string", "format": "date-time" },
+                "summary": { "type": "string", "description": "Issuing agency's description of the hazard." },
+                "instructions": { "type": "string", "description": "Recommended protective actions." },
+                "issuedBy": { "type": "string" }
+              },
+              "required": ["alertId", "headline", "severity", "expires"]
+            }
+          }
+        },
+        "required": ["alerts"]
+      },
+      "examples": [
+        {
+          "input": { "location": "Seattle" },
+          "output": { "alerts": [{ "alertId": "al_wa_331", "headline": "Wind Advisory until Thu 5 AM", "severity": "moderate", "areaServed": "King County, WA", "validFrom": "2026-09-30T14:00:00-07:00", "expires": "2026-10-01T05:00:00-07:00", "summary": "South winds 20 to 30 mph with gusts to 45 mph.", "instructions": "Secure outdoor objects. Use extra caution when driving.", "issuedBy": "NWS Seattle" }] }
+        }
+      ]
+    },
+    {
+      "name": "get_air_quality",
+      "title": "Get air quality",
+      "description": "Current air quality index (AQI), health category, dominant pollutant and pollen levels for a location, plus a short daily AQI outlook. Use for smoke, allergy or 'is it safe to run outside' questions.",
+      "schemaOrg": { "action": null, "object": "Observation" },
+      "nounRationale": "An AQI reading is a measured Observation of pollutant concentrations at a Place.",
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": { "type": "string", "description": "City, postal code, saved location name or 'current location'." }
+        },
+        "required": ["location"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "location": { "type": "string" },
+          "aqi": { "type": "integer" },
+          "category": { "type": "string", "enum": ["good", "moderate", "unhealthy_sensitive", "unhealthy", "very_unhealthy", "hazardous"] },
+          "dominantPollutant": { "type": "string", "description": "e.g. PM2.5, O3." },
+          "healthAdvice": { "type": "string" },
+          "pollen": { "type": "object", "properties": { "tree": { "type": "string" }, "grass": { "type": "string" }, "weed": { "type": "string" } } },
+          "outlook": { "type": "array", "items": { "type": "object", "properties": { "date": { "type": "string", "format": "date" }, "aqi": { "type": "integer" }, "category": { "type": "string" } } } }
+        },
+        "required": ["location", "aqi", "category"]
+      },
+      "examples": [
+        {
+          "input": { "location": "Denver" },
+          "output": { "location": "Denver, CO", "aqi": 112, "category": "unhealthy_sensitive", "dominantPollutant": "PM2.5", "healthAdvice": "Sensitive groups should limit prolonged outdoor exertion.", "pollen": { "tree": "low", "grass": "low", "weed": "moderate" }, "outlook": [{ "date": "2026-10-01", "aqi": 68, "category": "moderate" }] }
+        }
+      ]
+    },
+    {
+      "name": "save_location",
+      "title": "Save location",
+      "description": "Add a place to the user's saved/favorite locations, optionally with a label like 'Home' or 'Cabin' that other tools then accept as location.",
+      "schemaOrg": { "action": "BookmarkAction", "object": "Place" },
+      "nounRationale": "'location' is the universal UI term on weather sites for a saved Place.",
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": { "type": "string", "description": "City, postal code, address or 'current location'." },
+          "label": { "type": "string", "description": "Optional nickname, e.g. 'Home'." }
+        },
+        "required": ["location"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "savedLocationId": { "type": "string" },
+          "location": { "type": "string" },
+          "label": { "type": "string" }
+        },
+        "required": ["savedLocationId", "location"]
+      },
+      "examples": [
+        { "input": { "location": "Truckee, CA", "label": "Cabin" }, "output": { "savedLocationId": "loc_7", "location": "Truckee, CA", "label": "Cabin" } }
+      ]
+    },
+    {
+      "name": "subscribe_weather_alerts",
+      "title": "Subscribe to weather alerts",
+      "description": "Turn on free push/email notifications when official alerts at or above a severity are issued for a location. Only call when the user asks to be notified.",
+      "schemaOrg": { "action": "SubscribeAction", "object": "WeatherAlert" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": { "type": "string", "description": "City, postal code, saved location name or 'current location'." },
+          "minSeverity": { "type": "string", "enum": ["minor", "moderate", "severe", "extreme"], "default": "severe" },
+          "channel": { "type": "string", "enum": ["push", "email"], "default": "push" }
+        },
+        "required": ["location"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "subscriptionId": { "type": "string" },
+          "location": { "type": "string" },
+          "minSeverity": { "type": "string" },
+          "channel": { "type": "string" }
+        },
+        "required": ["subscriptionId", "location"]
+      },
+      "examples": [
+        { "input": { "location": "Tampa", "minSeverity": "severe" }, "output": { "subscriptionId": "sub_19", "location": "Tampa, FL", "minSeverity": "severe", "channel": "push" } }
+      ]
+    }
+  ],
+  "cujs": [
+    {
+      "id": "check-current-weather",
+      "title": "What's the weather right now?",
+      "prevalence": "high",
+      "userProvides": ["location"],
+      "path": [{ "tool": "get_weather_forecast", "args": { "location": "$user.location", "days": 1 } }]
+    },
+    {
+      "id": "plan-around-rain",
+      "title": "Do I need an umbrella / will it rain at a given time?",
+      "description": "Hourly periods and the nowcast come back in the same call as current conditions.",
+      "prevalence": "high",
+      "userProvides": ["location"],
+      "path": [{ "tool": "get_weather_forecast", "args": { "location": "$user.location", "hourly": true } }]
+    },
+    {
+      "id": "check-multi-day-forecast",
+      "title": "See the forecast for the weekend or next 10 days",
+      "prevalence": "high",
+      "userProvides": ["location", "days"],
+      "path": [{ "tool": "get_weather_forecast", "args": { "location": "$user.location", "days": "$user.days" } }]
+    },
+    {
+      "id": "check-severe-weather",
+      "title": "Check severe weather warnings and what to do",
+      "prevalence": "medium",
+      "userProvides": ["location"],
+      "path": [{ "tool": "get_weather_alerts", "args": { "location": "$user.location" } }]
+    },
+    {
+      "id": "check-air-quality",
+      "title": "Check air quality or pollen",
+      "prevalence": "medium",
+      "userProvides": ["location"],
+      "path": [{ "tool": "get_air_quality", "args": { "location": "$user.location" } }]
+    },
+    {
+      "id": "save-favorite-location",
+      "title": "Save a place to favorites",
+      "prevalence": "low",
+      "userProvides": ["location", "label"],
+      "path": [{ "tool": "save_location", "args": { "location": "$user.location", "label": "$user.label" } }]
+    },
+    {
+      "id": "get-alert-notifications",
+      "title": "Get notified about severe weather",
+      "prevalence": "low",
+      "userProvides": ["location"],
+      "path": [{ "tool": "subscribe_weather_alerts", "args": { "location": "$user.location" } }]
+    }
+  ]
+}

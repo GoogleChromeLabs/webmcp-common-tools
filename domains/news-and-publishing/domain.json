@@ -1,0 +1,379 @@
+{
+  "$schema": "../../schema/domain.schema.json",
+  "id": "news-and-publishing",
+  "name": "News & Publishing",
+  "summary": "News sites and portals: top headlines by section/edition, article search and reading, saving for later, following topics, newsletters, and live sports scores. Headline and search results carry a publisher summary and topic ids, so most questions are answered without get_article and follow_topic needs no extra lookup.",
+  "exampleOrigins": ["nytimes.com", "cnn.com", "bbc.com", "theguardian.com", "espn.com", "foxnews.com", "msn.com", "yahoo.com"],
+  "schemaOrgTypes": ["Article", "NewsArticle", "LiveBlogPosting", "OpinionNewsArticle", "Periodical", "Thing", "SportsEvent", "SportsTeam"],
+  "vocabularyExtensions": [],
+  "entities": {
+    "ArticleSummary": {
+      "type": "object",
+      "description": "Article card with the publisher's summary and topics: often enough to answer without get_article.",
+      "properties": {
+        "articleId": { "type": "string" },
+        "headline": { "type": "string" },
+        "articleType": { "type": "string", "enum": ["NewsArticle", "LiveBlogPosting", "OpinionNewsArticle", "AnalysisNewsArticle", "ReviewNewsArticle", "VideoObject"] },
+        "description": { "type": "string", "description": "Publisher summary / standfirst, <= 300 chars." },
+        "articleSection": { "type": "string" },
+        "author": { "type": "string" },
+        "datePublished": { "type": "string", "format": "date-time" },
+        "about": {
+          "type": "array",
+          "description": "Topics (subjects, people, places, teams) with ids for follow_topic.",
+          "items": {
+            "type": "object",
+            "properties": { "topicId": { "type": "string" }, "name": { "type": "string" } },
+            "required": ["topicId", "name"]
+          }
+        },
+        "isAccessibleForFree": { "type": "boolean", "description": "False when paywalled." },
+        "url": { "type": "string", "format": "uri" }
+      },
+      "required": ["articleId", "headline", "datePublished", "url"]
+    }
+  },
+  "tools": [
+    {
+      "name": "get_headlines",
+      "title": "Get top headlines",
+      "description": "Current top stories, optionally for one section or regional edition, ranked as on the front page. Each item has a summary, so 'what's the news' is one call; pass articleId to get_article for the full story.",
+      "schemaOrg": { "action": null, "object": "Article" },
+      "nounRationale": "'Headlines' is the universal term for the front-page list of Articles (Schema.org headline).",
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "articleSection": { "type": "string", "description": "Section, e.g. world, politics, business, tech, sport." },
+          "edition": { "type": "string", "description": "Regional edition, e.g. us, uk, international." },
+          "location": { "type": "string", "description": "City or region for local news." },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 30, "default": 10 }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "articles": { "type": "array", "items": { "$ref": "#/entities/ArticleSummary" } } },
+        "required": ["articles"]
+      },
+      "examples": [
+        {
+          "input": { "articleSection": "tech" },
+          "output": {
+            "articles": [
+              { "articleId": "a_901", "headline": "EU reaches deal on AI chip export rules", "articleType": "NewsArticle", "description": "Member states agreed licensing rules for advanced chips after months of talks.", "articleSection": "Technology", "author": "Jane Park", "datePublished": "2026-09-30T08:15:00Z", "about": [{ "topicId": "t_ai", "name": "Artificial intelligence" }, { "topicId": "t_eu", "name": "European Union" }], "isAccessibleForFree": true, "url": "https://example.com/tech/a_901" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "search_articles",
+      "title": "Search articles",
+      "description": "Search the archive by keywords with optional section, author and date range. Results include the publisher summary and topic ids (about) for follow_topic; call get_article only for the full text.",
+      "schemaOrg": { "action": "SearchAction", "object": "Article" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Keywords, person, event or topic." },
+          "articleSection": { "type": "string" },
+          "author": { "type": "string" },
+          "startDate": { "type": "string", "format": "date" },
+          "endDate": { "type": "string", "format": "date" },
+          "articleType": { "type": "string", "enum": ["NewsArticle", "LiveBlogPosting", "OpinionNewsArticle", "AnalysisNewsArticle", "ReviewNewsArticle", "VideoObject"] },
+          "sort": { "type": "string", "enum": ["relevance", "newest"], "default": "relevance" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 },
+          "cursor": { "type": "string" }
+        },
+        "required": ["query"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "articles": { "type": "array", "items": { "$ref": "#/entities/ArticleSummary" } },
+          "nextCursor": { "type": "string" }
+        },
+        "required": ["articles"]
+      },
+      "examples": [
+        {
+          "input": { "query": "hurricane milton", "sort": "newest" },
+          "output": {
+            "articles": [
+              { "articleId": "a_777", "headline": "Hurricane Milton strengthens to Category 4 ahead of Florida landfall", "articleType": "LiveBlogPosting", "description": "Live updates as evacuation orders expand along the Gulf Coast.", "articleSection": "US", "datePublished": "2026-09-30T12:40:00Z", "about": [{ "topicId": "t_hurricanes", "name": "Hurricanes" }], "isAccessibleForFree": true, "url": "https://example.com/live/a_777" }
+            ],
+            "nextCursor": "c2"
+          }
+        }
+      ]
+    },
+    {
+      "name": "get_article",
+      "title": "Read article",
+      "description": "Full text (or format 'summary' for key points only) of one article by articleId or URL, including the latest entries of a live blog. Use format 'summary' when the user wants a recap.",
+      "schemaOrg": { "action": null, "object": "Article" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "articleId": { "type": "string", "description": "Article id or its URL." },
+          "format": { "type": "string", "enum": ["summary", "full"], "default": "full" }
+        },
+        "required": ["articleId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "article": { "$ref": "#/entities/ArticleSummary" },
+          "keyPoints": { "type": "array", "items": { "type": "string" } },
+          "articleBody": { "type": "string", "description": "Omitted for format 'summary' or when paywalled." },
+          "wordCount": { "type": "integer" },
+          "liveUpdates": {
+            "type": "array",
+            "items": { "type": "object", "properties": { "dateModified": { "type": "string", "format": "date-time" }, "text": { "type": "string" } } }
+          }
+        },
+        "required": ["article"]
+      },
+      "examples": [
+        {
+          "input": { "articleId": "a_901", "format": "summary" },
+          "output": {
+            "article": { "articleId": "a_901", "headline": "EU reaches deal on AI chip export rules", "datePublished": "2026-09-30T08:15:00Z", "url": "https://example.com/tech/a_901" },
+            "keyPoints": ["Licences required for chips above a compute threshold.", "Rules take effect in January.", "Industry groups warn of delays."],
+            "wordCount": 1180
+          }
+        }
+      ]
+    },
+    {
+      "name": "save_article",
+      "title": "Save article",
+      "description": "Save an article to the user's reading list to read later.",
+      "schemaOrg": { "action": "BookmarkAction", "object": "Article" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": { "articleId": { "type": "string" } },
+        "required": ["articleId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "articleId": { "type": "string" }, "saved": { "type": "boolean" } },
+        "required": ["articleId", "saved"]
+      },
+      "examples": [{ "input": { "articleId": "a_777" }, "output": { "articleId": "a_777", "saved": true } }]
+    },
+    {
+      "name": "list_saved_articles",
+      "title": "List saved articles",
+      "description": "The user's reading list, most recently saved first, with summaries and articleIds for get_article.",
+      "schemaOrg": { "action": null, "object": "Article" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Filter by words in the headline." },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 },
+          "cursor": { "type": "string" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "articles": { "type": "array", "items": { "$ref": "#/entities/ArticleSummary" } },
+          "nextCursor": { "type": "string" }
+        },
+        "required": ["articles"]
+      },
+      "examples": [
+        {
+          "input": {},
+          "output": { "articles": [{ "articleId": "a_512", "headline": "The quiet revolution in home batteries", "articleType": "AnalysisNewsArticle", "description": "Why falling cell prices are changing the grid.", "datePublished": "2026-09-27T09:00:00Z", "url": "https://example.com/climate/a_512" }] }
+        }
+      ]
+    },
+    {
+      "name": "follow_topic",
+      "title": "Follow topic",
+      "description": "Follow a topic, person, team or author (topicId from an article's about list) so new stories appear in the user's feed and, optionally, as alerts.",
+      "schemaOrg": { "action": "FollowAction", "object": "Thing" },
+      "nounRationale": "A topic is whatever an Article is about (Schema.org about: Thing), e.g. a subject, person, place or team.",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "topicId": { "type": "string" },
+          "alerts": { "type": "boolean", "default": false, "description": "Also send breaking-news alerts." }
+        },
+        "required": ["topicId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "topicId": { "type": "string" }, "name": { "type": "string" }, "isFollowing": { "type": "boolean" } },
+        "required": ["topicId", "isFollowing"]
+      },
+      "examples": [{ "input": { "topicId": "t_hurricanes" }, "output": { "topicId": "t_hurricanes", "name": "Hurricanes", "isFollowing": true } }]
+    },
+    {
+      "name": "subscribe_newsletter",
+      "title": "Subscribe to newsletter",
+      "description": "Sign the user up for a free email newsletter by the name shown on the site (e.g. 'The Morning'), using the account email unless one is given. Never starts a paid subscription.",
+      "schemaOrg": { "action": "SubscribeAction", "object": "Periodical" },
+      "nounRationale": "Schema.org has no Newsletter type; a newsletter is a Periodical delivered by email.",
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "newsletter": { "type": "string", "description": "Newsletter name or slug as shown on the site." },
+          "email": { "type": "string", "format": "email", "description": "Only if not signed in." }
+        },
+        "required": ["newsletter"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "newsletter": { "type": "string" },
+          "subscriptionStatus": { "type": "string", "enum": ["subscribed", "pending_confirmation", "already_subscribed"] },
+          "frequency": { "type": "string", "description": "e.g. Daily, Weekly." }
+        },
+        "required": ["newsletter", "subscriptionStatus"]
+      },
+      "examples": [{ "input": { "newsletter": "The Morning" }, "output": { "newsletter": "The Morning", "subscriptionStatus": "subscribed", "frequency": "Daily" } }]
+    },
+    {
+      "name": "get_scores",
+      "title": "Get scores & schedule",
+      "description": "Live, final and upcoming games for a league and/or team on a date (default today), with scores, game clock and TV broadcast. Answers 'did X win' or 'when do they play next' in one call.",
+      "schemaOrg": { "action": null, "object": "SportsEvent" },
+      "nounRationale": "'Scores' is the universal UI term for the list of SportsEvents with results.",
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "league": { "type": "string", "description": "e.g. NFL, NBA, Premier League." },
+          "team": { "type": "string", "description": "Team name; returns its latest and next games if no date." },
+          "date": { "type": "string", "format": "date" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "games": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string" },
+                "league": { "type": "string" },
+                "startDate": { "type": "string", "format": "date-time" },
+                "eventStatus": { "type": "string", "enum": ["EventScheduled", "EventPostponed", "EventCancelled", "EventRescheduled"] },
+                "statusDetail": { "type": "string", "description": "e.g. 'Final', 'Q3 4:12', 'HT'." },
+                "homeTeam": { "type": "string" },
+                "awayTeam": { "type": "string" },
+                "homeScore": { "type": "integer" },
+                "awayScore": { "type": "integer" },
+                "broadcast": { "type": "string" }
+              },
+              "required": ["name", "startDate", "homeTeam", "awayTeam"]
+            }
+          }
+        },
+        "required": ["games"]
+      },
+      "examples": [
+        {
+          "input": { "team": "Arsenal" },
+          "output": { "games": [
+            { "name": "Arsenal vs Chelsea", "league": "Premier League", "startDate": "2026-09-28T16:30:00+01:00", "eventStatus": "EventScheduled", "statusDetail": "Final", "homeTeam": "Arsenal", "awayTeam": "Chelsea", "homeScore": 2, "awayScore": 1 },
+            { "name": "Brighton vs Arsenal", "league": "Premier League", "startDate": "2026-10-04T15:00:00+01:00", "eventStatus": "EventScheduled", "statusDetail": "3:00 PM", "homeTeam": "Brighton", "awayTeam": "Arsenal", "broadcast": "Sky Sports" }
+          ] }
+        }
+      ]
+    }
+  ],
+  "cujs": [
+    {
+      "id": "read-top-headlines",
+      "title": "What's in the news?",
+      "description": "Summaries in the headline list answer it in one call.",
+      "prevalence": "high",
+      "userProvides": [],
+      "path": [{ "tool": "get_headlines" }]
+    },
+    {
+      "id": "read-headline-story",
+      "title": "Read one of today's top stories in a section",
+      "prevalence": "high",
+      "userProvides": ["articleSection"],
+      "path": [
+        { "tool": "get_headlines", "args": { "articleSection": "$user.articleSection" } },
+        { "tool": "get_article", "args": { "articleId": "$steps.0.articles.0.articleId" } }
+      ]
+    },
+    {
+      "id": "catch-up-on-topic",
+      "title": "Catch up on the latest about a topic",
+      "description": "Search results include publisher summaries, so no get_article is needed.",
+      "prevalence": "high",
+      "userProvides": ["query"],
+      "path": [{ "tool": "search_articles", "args": { "query": "$user.query", "sort": "newest" } }]
+    },
+    {
+      "id": "summarize-current-article",
+      "title": "Summarize the article I'm reading",
+      "description": "articleId (or URL) comes from the page.",
+      "prevalence": "high",
+      "userProvides": ["articleId"],
+      "path": [{ "tool": "get_article", "args": { "articleId": "$user.articleId", "format": "summary" } }]
+    },
+    {
+      "id": "check-scores",
+      "title": "Check a team's score or next game",
+      "prevalence": "high",
+      "userProvides": ["team"],
+      "path": [{ "tool": "get_scores", "args": { "team": "$user.team" } }]
+    },
+    {
+      "id": "save-article",
+      "title": "Save an article for later",
+      "prevalence": "medium",
+      "userProvides": ["query"],
+      "path": [
+        { "tool": "search_articles", "args": { "query": "$user.query" } },
+        { "tool": "save_article", "args": { "articleId": "$steps.0.articles.0.articleId" } }
+      ]
+    },
+    {
+      "id": "read-saved-article",
+      "title": "Read something from my reading list",
+      "prevalence": "medium",
+      "userProvides": ["query"],
+      "path": [
+        { "tool": "list_saved_articles", "args": { "query": "$user.query" } },
+        { "tool": "get_article", "args": { "articleId": "$steps.0.articles.0.articleId" } }
+      ]
+    },
+    {
+      "id": "follow-topic",
+      "title": "Follow a topic I'm reading about",
+      "description": "Search results carry about[].topicId, so no topic lookup tool is needed.",
+      "prevalence": "medium",
+      "userProvides": ["query"],
+      "path": [
+        { "tool": "search_articles", "args": { "query": "$user.query" } },
+        { "tool": "follow_topic", "args": { "topicId": "$steps.0.articles.0.about.0.topicId" } }
+      ]
+    },
+    {
+      "id": "subscribe-newsletter",
+      "title": "Sign up for a newsletter",
+      "prevalence": "low",
+      "userProvides": ["newsletter"],
+      "path": [{ "tool": "subscribe_newsletter", "args": { "newsletter": "$user.newsletter" } }]
+    }
+  ]
+}

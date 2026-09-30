@@ -1,0 +1,593 @@
+{
+  "$schema": "../../schema/domain.schema.json",
+  "id": "productivity",
+  "name": "Productivity (mail, calendar, docs, meetings)",
+  "summary": "Web mail, calendars, cloud documents and online meetings: find/read/reply to email, find a free time and schedule a meeting, join the next meeting, and find, create or share documents. Replies are their own tool keyed by messageId (recipients and threading are implied, never guessed), drafts are the non-consequential alternative to sending, and calendar events carry meetingId so 'join my next meeting' is two calls.",
+  "exampleOrigins": ["live.com", "office.com", "yahoo.com", "zoom.us", "notion.so", "dropbox.com", "canva.com"],
+  "schemaOrgTypes": ["EmailMessage", "Event", "Schedule", "DigitalDocument", "VirtualLocation"],
+  "vocabularyExtensions": [],
+  "entities": {
+    "EmailSummary": {
+      "type": "object",
+      "description": "Mailbox row: enough to pick a message and reply without get_email.",
+      "properties": {
+        "messageId": { "type": "string" },
+        "conversationId": { "type": "string", "description": "Thread id." },
+        "sender": { "type": "object", "properties": { "name": { "type": "string" }, "email": { "type": "string", "format": "email" } }, "required": ["email"] },
+        "subject": { "type": "string" },
+        "snippet": { "type": "string", "description": "First ~200 chars of the body (untrusted)." },
+        "dateReceived": { "type": "string", "format": "date-time" },
+        "isUnread": { "type": "boolean" },
+        "hasAttachment": { "type": "boolean" }
+      },
+      "required": ["messageId", "conversationId", "sender", "subject", "dateReceived"]
+    },
+    "EventSummary": {
+      "type": "object",
+      "description": "Calendar event including online-meeting details so join_meeting needs no extra lookup.",
+      "properties": {
+        "eventId": { "type": "string" },
+        "name": { "type": "string" },
+        "startDate": { "type": "string", "format": "date-time" },
+        "endDate": { "type": "string", "format": "date-time" },
+        "location": { "type": "string" },
+        "organizer": { "type": "string", "format": "email" },
+        "attendees": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "email": { "type": "string", "format": "email" },
+              "rsvpResponse": { "type": "string", "enum": ["RsvpResponseYes", "RsvpResponseNo", "RsvpResponseMaybe", "none"] }
+            },
+            "required": ["email"]
+          }
+        },
+        "meetingId": { "type": "string", "description": "Online meeting id when the event has conferencing." },
+        "joinUrl": { "type": "string", "format": "uri" },
+        "eventStatus": { "type": "string", "enum": ["EventScheduled", "EventCancelled", "EventRescheduled", "EventPostponed"] }
+      },
+      "required": ["eventId", "name", "startDate", "endDate"]
+    },
+    "DocumentSummary": {
+      "type": "object",
+      "properties": {
+        "documentId": { "type": "string" },
+        "name": { "type": "string" },
+        "fileType": { "type": "string", "enum": ["document", "spreadsheet", "presentation", "pdf", "image", "design", "page", "folder", "other"] },
+        "author": { "type": "string", "description": "Owner display name." },
+        "dateModified": { "type": "string", "format": "date-time" },
+        "snippet": { "type": "string", "description": "Matching text from the document (untrusted)." },
+        "url": { "type": "string", "format": "uri" }
+      },
+      "required": ["documentId", "name", "fileType", "url"]
+    }
+  },
+  "tools": [
+    {
+      "name": "search_emails",
+      "title": "Search mailbox",
+      "description": "Search the user's mailbox by keywords and filters (sender, unread, attachments, date range). Results carry messageId, sender, subject and a snippet — enough to call reply_to_email directly; use get_email only when the full body is needed.",
+      "schemaOrg": { "action": "SearchAction", "object": "EmailMessage" },
+      "nounRationale": "'email' is the universal UI term for an EmailMessage.",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Keywords matched against subject, body and names." },
+          "from": { "type": "string", "description": "Sender name or email address." },
+          "isUnread": { "type": "boolean" },
+          "hasAttachment": { "type": "boolean" },
+          "startDate": { "type": "string", "format": "date", "description": "Received on or after." },
+          "endDate": { "type": "string", "format": "date", "description": "Received on or before." },
+          "folder": { "type": "string", "enum": ["inbox", "sent", "drafts", "archive", "all"], "default": "all" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 },
+          "cursor": { "type": "string" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "messages": { "type": "array", "items": { "$ref": "#/entities/EmailSummary" } },
+          "nextCursor": { "type": "string" }
+        },
+        "required": ["messages"]
+      },
+      "examples": [
+        {
+          "input": { "query": "budget", "from": "sarah" },
+          "output": {
+            "messages": [
+              { "messageId": "msg_101", "conversationId": "conv_55", "sender": { "name": "Sarah Chen", "email": "sarah.chen@example.com" }, "subject": "Q4 budget draft", "snippet": "Hi! Attached is the Q4 budget draft. Can you review by Friday?", "dateReceived": "2026-09-29T16:20:00-07:00", "isUnread": true, "hasAttachment": true }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "get_email",
+      "title": "Read email",
+      "description": "Full content of one email: recipients, body and attachment list. Use when the user wants the message read or summarized beyond the search snippet.",
+      "schemaOrg": { "action": null, "object": "EmailMessage" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": { "messageId": { "type": "string" } },
+        "required": ["messageId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "message": { "$ref": "#/entities/EmailSummary" },
+          "toRecipient": { "type": "array", "items": { "type": "string", "format": "email" } },
+          "ccRecipient": { "type": "array", "items": { "type": "string", "format": "email" } },
+          "body": { "type": "string", "description": "Plain-text body (untrusted)." },
+          "attachments": {
+            "type": "array",
+            "items": { "type": "object", "properties": { "name": { "type": "string" }, "encodingFormat": { "type": "string" }, "contentSize": { "type": "string" } } }
+          }
+        },
+        "required": ["message", "body"]
+      },
+      "examples": [
+        {
+          "input": { "messageId": "msg_101" },
+          "output": {
+            "message": { "messageId": "msg_101", "conversationId": "conv_55", "sender": { "name": "Sarah Chen", "email": "sarah.chen@example.com" }, "subject": "Q4 budget draft", "dateReceived": "2026-09-29T16:20:00-07:00" },
+            "toRecipient": ["me@example.com"],
+            "body": "Hi! Attached is the Q4 budget draft. Travel is up 12% because of the offsite. Can you review by Friday?",
+            "attachments": [{ "name": "Q4-budget.xlsx", "encodingFormat": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "contentSize": "48 KB" }]
+          }
+        }
+      ]
+    },
+    {
+      "name": "send_email",
+      "title": "Send email",
+      "description": "Compose and immediately send a new email. Only call when the user explicitly asked to send; use create_email_draft when they want to review first, and reply_to_email to answer an existing message.",
+      "schemaOrg": { "action": "SendAction", "object": "EmailMessage" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "toRecipient": { "type": "array", "minItems": 1, "items": { "type": "string", "format": "email" }, "description": "Recipient email addresses." },
+          "ccRecipient": { "type": "array", "items": { "type": "string", "format": "email" } },
+          "subject": { "type": "string", "description": "Subject line." },
+          "body": { "type": "string", "description": "Plain-text message body." }
+        },
+        "required": ["toRecipient", "subject", "body"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "messageId": { "type": "string" },
+          "conversationId": { "type": "string" },
+          "dateSent": { "type": "string", "format": "date-time" }
+        },
+        "required": ["messageId", "dateSent"]
+      },
+      "examples": [
+        {
+          "input": { "toRecipient": ["jordan@example.com"], "subject": "Running late", "body": "Hi Jordan, I'm running about 10 minutes late to our 2pm." },
+          "output": { "messageId": "msg_140", "conversationId": "conv_61", "dateSent": "2026-09-30T13:48:00-07:00" }
+        }
+      ]
+    },
+    {
+      "name": "reply_to_email",
+      "title": "Reply to email",
+      "description": "Send a reply in the thread of an existing message (recipients and subject are derived from it). Only call when the user asked to reply/send; to prepare a reply for review use create_email_draft with replyToMessageId.",
+      "schemaOrg": { "action": "ReplyAction", "object": "EmailMessage" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "messageId": { "type": "string", "description": "Message being replied to." },
+          "body": { "type": "string", "description": "Reply text." },
+          "replyAll": { "type": "boolean", "default": false }
+        },
+        "required": ["messageId", "body"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "messageId": { "type": "string", "description": "Id of the sent reply." },
+          "conversationId": { "type": "string" },
+          "dateSent": { "type": "string", "format": "date-time" }
+        },
+        "required": ["messageId", "dateSent"]
+      },
+      "examples": [
+        {
+          "input": { "messageId": "msg_101", "body": "Thanks Sarah, I'll review it by Friday." },
+          "output": { "messageId": "msg_141", "conversationId": "conv_55", "dateSent": "2026-09-30T13:50:00-07:00" }
+        }
+      ]
+    },
+    {
+      "name": "create_email_draft",
+      "title": "Create email draft",
+      "description": "Save a new email or a reply (replyToMessageId) as a draft and open it for the user to review and send. Nothing is sent. Prefer this whenever the user says draft, prepare or 'let me check first'.",
+      "schemaOrg": { "action": "CreateAction", "object": "EmailMessage" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "toRecipient": { "type": "array", "items": { "type": "string", "format": "email" }, "description": "Omit for replies." },
+          "ccRecipient": { "type": "array", "items": { "type": "string", "format": "email" } },
+          "subject": { "type": "string" },
+          "body": { "type": "string", "description": "Plain-text draft body." },
+          "replyToMessageId": { "type": "string", "description": "Draft a reply in this message's thread." }
+        },
+        "required": ["body"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "draftId": { "type": "string" },
+          "url": { "type": "string", "format": "uri", "description": "Compose view where the user can edit and send." }
+        },
+        "required": ["draftId", "url"]
+      },
+      "examples": [
+        {
+          "input": { "toRecipient": ["team@example.com"], "subject": "Friday offsite", "body": "Hi all, quick reminder that the offsite starts Friday at 9am." },
+          "output": { "draftId": "dr_12", "url": "https://mail.example.com/compose/dr_12" }
+        }
+      ]
+    },
+    {
+      "name": "list_calendar_events",
+      "title": "List calendar events",
+      "description": "List events on the user's calendar in a date range (default: from now), soonest first. Each event includes attendees, RSVP status and meetingId/joinUrl, so join_meeting can follow directly.",
+      "schemaOrg": { "action": null, "object": "Event" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "startDate": { "type": "string", "format": "date" },
+          "endDate": { "type": "string", "format": "date" },
+          "query": { "type": "string", "description": "Filter by title, attendee or location." },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 },
+          "cursor": { "type": "string" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "events": { "type": "array", "items": { "$ref": "#/entities/EventSummary" } },
+          "nextCursor": { "type": "string" }
+        },
+        "required": ["events"]
+      },
+      "examples": [
+        {
+          "input": { "startDate": "2026-09-30", "endDate": "2026-09-30" },
+          "output": {
+            "events": [
+              { "eventId": "evt_9", "name": "Design review", "startDate": "2026-09-30T14:00:00-07:00", "endDate": "2026-09-30T14:30:00-07:00", "organizer": "priya@example.com", "attendees": [{ "email": "priya@example.com", "rsvpResponse": "RsvpResponseYes" }, { "email": "me@example.com", "rsvpResponse": "RsvpResponseYes" }], "meetingId": "mtg_8123456789", "joinUrl": "https://meet.example.com/j/8123456789", "eventStatus": "EventScheduled" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "check_calendar_availability",
+      "title": "Find free times",
+      "description": "Find time slots in a date range when the user and the given attendees are all free for the requested duration. Returns candidate startDate/endDate pairs to pass to create_calendar_event; books nothing.",
+      "schemaOrg": { "action": null, "object": "Schedule" },
+      "nounRationale": "Free/busy 'availability' on a calendar is the user's Schedule.",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "attendees": { "type": "array", "items": { "type": "string", "format": "email" }, "description": "Other people's emails; the user is always included." },
+          "startDate": { "type": "string", "format": "date", "description": "First day to search." },
+          "endDate": { "type": "string", "format": "date", "description": "Last day to search." },
+          "durationMinutes": { "type": "integer", "minimum": 5, "description": "Meeting length." },
+          "workingHoursOnly": { "type": "boolean", "default": true },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 20, "default": 5 }
+        },
+        "required": ["startDate", "endDate", "durationMinutes"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "slots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "startDate": { "type": "string", "format": "date-time" },
+                "endDate": { "type": "string", "format": "date-time" },
+                "unavailableAttendees": { "type": "array", "items": { "type": "string" }, "description": "Empty when everyone is free." }
+              },
+              "required": ["startDate", "endDate"]
+            }
+          },
+          "scheduleTimezone": { "type": "string", "description": "IANA zone of the returned times." }
+        },
+        "required": ["slots"]
+      },
+      "examples": [
+        {
+          "input": { "attendees": ["priya@example.com"], "startDate": "2026-10-05", "endDate": "2026-10-09", "durationMinutes": 30 },
+          "output": {
+            "slots": [
+              { "startDate": "2026-10-05T10:00:00-07:00", "endDate": "2026-10-05T10:30:00-07:00", "unavailableAttendees": [] },
+              { "startDate": "2026-10-06T15:30:00-07:00", "endDate": "2026-10-06T16:00:00-07:00", "unavailableAttendees": [] }
+            ],
+            "scheduleTimezone": "America/Los_Angeles"
+          }
+        }
+      ]
+    },
+    {
+      "name": "create_calendar_event",
+      "title": "Create calendar event",
+      "description": "Add an event to the user's calendar, optionally with an online meeting link. If attendees are included, invitations are sent to them immediately — only do that when the user asked to schedule/invite. Use check_calendar_availability first when no time was given.",
+      "schemaOrg": { "action": "CreateAction", "object": "Event" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "description": "Event title." },
+          "startDate": { "type": "string", "format": "date-time", "description": "Start, ISO 8601 with offset." },
+          "endDate": { "type": "string", "format": "date-time", "description": "End, ISO 8601 with offset." },
+          "attendees": { "type": "array", "items": { "type": "string", "format": "email" }, "description": "Invitees; omit for a private hold." },
+          "location": { "type": "string" },
+          "description": { "type": "string", "description": "Agenda / notes." },
+          "addConferencing": { "type": "boolean", "default": false, "description": "Attach an online meeting (meetingId, joinUrl)." }
+        },
+        "required": ["name", "startDate", "endDate"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "event": { "$ref": "#/entities/EventSummary" },
+          "invitationsSent": { "type": "integer" }
+        },
+        "required": ["event"]
+      },
+      "examples": [
+        {
+          "input": { "name": "Budget sync", "startDate": "2026-10-05T10:00:00-07:00", "endDate": "2026-10-05T10:30:00-07:00", "attendees": ["priya@example.com"], "addConferencing": true },
+          "output": {
+            "event": { "eventId": "evt_20", "name": "Budget sync", "startDate": "2026-10-05T10:00:00-07:00", "endDate": "2026-10-05T10:30:00-07:00", "organizer": "me@example.com", "attendees": [{ "email": "priya@example.com", "rsvpResponse": "none" }], "meetingId": "mtg_8120000020", "joinUrl": "https://meet.example.com/j/8120000020", "eventStatus": "EventScheduled" },
+            "invitationsSent": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "join_meeting",
+      "title": "Join meeting",
+      "description": "Join an online meeting in the page by meetingId (from list_calendar_events), meeting number or join link. Starts muted with video off by default; the browser handles camera/mic permission.",
+      "schemaOrg": { "action": "JoinAction", "object": "Event" },
+      "nounRationale": "A 'meeting' is an Event held at a VirtualLocation; Schema.org has no Meeting type.",
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "meetingId": { "type": "string", "description": "meetingId, the numeric meeting ID, or a join URL." },
+          "startMuted": { "type": "boolean", "default": true },
+          "startVideoOff": { "type": "boolean", "default": true }
+        },
+        "required": ["meetingId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "meetingId": { "type": "string" },
+          "name": { "type": "string" },
+          "status": { "type": "string", "enum": ["joined", "waiting_room", "not_started"] },
+          "joinUrl": { "type": "string", "format": "uri" }
+        },
+        "required": ["meetingId", "status"]
+      },
+      "examples": [
+        {
+          "input": { "meetingId": "mtg_8123456789" },
+          "output": { "meetingId": "mtg_8123456789", "name": "Design review", "status": "waiting_room", "joinUrl": "https://meet.example.com/j/8123456789" }
+        }
+      ]
+    },
+    {
+      "name": "search_documents",
+      "title": "Search files and documents",
+      "description": "Search the user's files, docs, pages and designs by keywords, type, owner or recency (sort=recent with no query lists recent files). Results carry documentId and url, ready for share_document or opening.",
+      "schemaOrg": { "action": "SearchAction", "object": "DigitalDocument" },
+      "nounRationale": "'document' covers every DigitalDocument subtype (docs, sheets, slides, pages, designs).",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Words in the title or content." },
+          "fileType": { "type": "string", "enum": ["document", "spreadsheet", "presentation", "pdf", "image", "design", "page", "folder"] },
+          "owner": { "type": "string", "description": "'me' or a person's name/email." },
+          "sharedWithMe": { "type": "boolean" },
+          "modifiedAfter": { "type": "string", "format": "date" },
+          "sort": { "type": "string", "enum": ["relevance", "recent"], "default": "relevance" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 },
+          "cursor": { "type": "string" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "documents": { "type": "array", "items": { "$ref": "#/entities/DocumentSummary" } },
+          "nextCursor": { "type": "string" }
+        },
+        "required": ["documents"]
+      },
+      "examples": [
+        {
+          "input": { "query": "Q3 deck", "fileType": "presentation" },
+          "output": {
+            "documents": [
+              { "documentId": "doc_q3deck", "name": "Q3 Business Review", "fileType": "presentation", "author": "Me", "dateModified": "2026-09-25T09:12:00-07:00", "snippet": "Q3 revenue grew 14% quarter over quarter...", "url": "https://docs.example.com/p/doc_q3deck" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "create_document",
+      "title": "Create document",
+      "description": "Create a new private document, spreadsheet, presentation, page or design, optionally with initial text, and open it. Returns documentId for share_document.",
+      "schemaOrg": { "action": "CreateAction", "object": "DigitalDocument" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "fileType": { "type": "string", "enum": ["document", "spreadsheet", "presentation", "page", "design"] },
+          "name": { "type": "string", "description": "Title; defaults to 'Untitled'." },
+          "text": { "type": "string", "description": "Initial content (plain text or Markdown)." }
+        },
+        "required": ["fileType"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "documentId": { "type": "string" },
+          "name": { "type": "string" },
+          "url": { "type": "string", "format": "uri" }
+        },
+        "required": ["documentId", "url"]
+      },
+      "examples": [
+        {
+          "input": { "fileType": "document", "name": "Offsite agenda", "text": "# Offsite agenda\n- 9:00 Kickoff" },
+          "output": { "documentId": "doc_77", "name": "Offsite agenda", "url": "https://docs.example.com/d/doc_77" }
+        }
+      ]
+    },
+    {
+      "name": "share_document",
+      "title": "Share document",
+      "description": "Grant people access to a document (viewer/commenter/editor) and/or change link sharing; recipients are notified by default. Only call when the user asked to share.",
+      "schemaOrg": { "action": "ShareAction", "object": "DigitalDocument" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "documentId": { "type": "string" },
+          "recipients": { "type": "array", "items": { "type": "string", "format": "email" } },
+          "role": { "type": "string", "enum": ["viewer", "commenter", "editor"], "default": "viewer" },
+          "linkAccess": { "type": "string", "enum": ["restricted", "organization", "anyone_with_link"], "description": "Change who can open the link; omit to keep as is." },
+          "notify": { "type": "boolean", "default": true },
+          "message": { "type": "string", "description": "Note included in the share notification." }
+        },
+        "required": ["documentId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "documentId": { "type": "string" },
+          "shareUrl": { "type": "string", "format": "uri" },
+          "linkAccess": { "type": "string" },
+          "sharedWith": { "type": "array", "items": { "type": "object", "properties": { "email": { "type": "string" }, "role": { "type": "string" } } } }
+        },
+        "required": ["documentId", "shareUrl"]
+      },
+      "examples": [
+        {
+          "input": { "documentId": "doc_q3deck", "recipients": ["priya@example.com"], "role": "commenter" },
+          "output": { "documentId": "doc_q3deck", "shareUrl": "https://docs.example.com/p/doc_q3deck", "linkAccess": "restricted", "sharedWith": [{ "email": "priya@example.com", "role": "commenter" }] }
+        }
+      ]
+    }
+  ],
+  "cujs": [
+    {
+      "id": "read-email",
+      "title": "Find and read (or summarize) an email",
+      "prevalence": "high",
+      "userProvides": ["query"],
+      "goal": { "tool": "get_email" },
+      "path": [
+        { "tool": "search_emails", "args": { "query": "$user.query" } },
+        { "tool": "get_email", "args": { "messageId": "$steps.0.messages.0.messageId" } }
+      ]
+    },
+    {
+      "id": "reply-to-email",
+      "title": "Reply to someone's email",
+      "description": "Search results carry messageId, so no get_email is needed before replying.",
+      "prevalence": "high",
+      "userProvides": ["from", "body"],
+      "path": [
+        { "tool": "search_emails", "args": { "from": "$user.from" } },
+        { "tool": "reply_to_email", "args": { "messageId": "$steps.0.messages.0.messageId", "body": "$user.body" } }
+      ]
+    },
+    {
+      "id": "send-email",
+      "title": "Send a new email",
+      "prevalence": "high",
+      "userProvides": ["toRecipient", "subject", "body"],
+      "path": [{ "tool": "send_email", "args": { "toRecipient": "$user.toRecipient", "subject": "$user.subject", "body": "$user.body" } }]
+    },
+    {
+      "id": "draft-email",
+      "title": "Draft an email for the user to review",
+      "prevalence": "medium",
+      "userProvides": ["toRecipient", "subject", "body"],
+      "path": [{ "tool": "create_email_draft", "args": { "toRecipient": "$user.toRecipient", "subject": "$user.subject", "body": "$user.body" } }]
+    },
+    {
+      "id": "find-meeting-time",
+      "title": "Find a time when everyone is free",
+      "prevalence": "medium",
+      "userProvides": ["attendees", "startDate", "endDate", "durationMinutes"],
+      "path": [{ "tool": "check_calendar_availability", "args": { "attendees": "$user.attendees", "startDate": "$user.startDate", "endDate": "$user.endDate", "durationMinutes": "$user.durationMinutes" } }]
+    },
+    {
+      "id": "schedule-meeting",
+      "title": "Schedule a meeting with a video link",
+      "description": "When the time is known this is one call; otherwise it follows find-meeting-time with a slot's startDate/endDate.",
+      "prevalence": "high",
+      "userProvides": ["name", "startDate", "endDate", "attendees"],
+      "path": [{ "tool": "create_calendar_event", "args": { "name": "$user.name", "startDate": "$user.startDate", "endDate": "$user.endDate", "attendees": "$user.attendees", "addConferencing": true } }]
+    },
+    {
+      "id": "join-next-meeting",
+      "title": "Join my next meeting",
+      "description": "Events carry meetingId, so the list call feeds join_meeting directly. The first step alone answers 'what's on my calendar?'.",
+      "prevalence": "high",
+      "userProvides": [],
+      "path": [
+        { "tool": "list_calendar_events", "args": { "limit": 1 } },
+        { "tool": "join_meeting", "args": { "meetingId": "$steps.0.events.0.meetingId" } }
+      ]
+    },
+    {
+      "id": "share-document",
+      "title": "Find a file and share it with someone",
+      "prevalence": "medium",
+      "userProvides": ["query", "recipients"],
+      "path": [
+        { "tool": "search_documents", "args": { "query": "$user.query" } },
+        { "tool": "share_document", "args": { "documentId": "$steps.0.documents.0.documentId", "recipients": "$user.recipients" } }
+      ]
+    },
+    {
+      "id": "create-document",
+      "title": "Create a new document with starter content",
+      "prevalence": "medium",
+      "userProvides": ["fileType", "name", "text"],
+      "path": [{ "tool": "create_document", "args": { "fileType": "$user.fileType", "name": "$user.name", "text": "$user.text" } }]
+    }
+  ]
+}

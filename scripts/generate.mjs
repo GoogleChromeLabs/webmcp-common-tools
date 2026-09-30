@@ -1,0 +1,69 @@
+#!/usr/bin/env node
+// Generate docs and distributables from domains/*/domain.json.
+//
+//   npm run generate            # write files
+//   npm run generate -- --check # exit 1 if any generated file is stale
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import { loadCatalog, ROOT } from '../lib/load.mjs';
+import { buildCatalogJson, renderCatalog, renderDomainReadme, renderReadmeTable, renderSkillReference } from '../lib/render.mjs';
+import { parseArgs } from 'node:util';
+import { red, green } from '../lib/cli.mjs';
+
+const { values } = parseArgs({ options: { check: { type: 'boolean', default: false } } });
+const { domains, diagnostics } = await loadCatalog();
+const errors = diagnostics.filter((d) => d.level === 'error');
+if (errors.length) {
+  console.error(red(`Cannot generate: ${errors.length} load error(s). Run npm run validate.`));
+  process.exit(1);
+}
+const list = [...domains.values()];
+const pkg = JSON.parse(await readFile(path.join(ROOT, 'package.json'), 'utf8'));
+
+/** @type {Map<string, string>} relative path -> content */
+const files = new Map();
+for (const d of list) {
+  files.set(`domains/${d.id}/README.md`, renderDomainReadme(d));
+  files.set(`skills/webmcp-tools/references/${d.id}.md`, renderSkillReference(d));
+}
+files.set('docs/catalog.md', renderCatalog(list));
+files.set('dist/catalog.json', `${JSON.stringify(buildCatalogJson(list, pkg.version), null, 2)}\n`);
+
+// Root README: replace the section between markers, if present.
+const readmePath = path.join(ROOT, 'README.md');
+const readme = await readFile(readmePath, 'utf8').catch(() => null);
+if (readme) {
+  const start = '<!-- catalog:start -->';
+  const end = '<!-- catalog:end -->';
+  const i = readme.indexOf(start);
+  const j = readme.indexOf(end);
+  if (i !== -1 && j > i) {
+    files.set('README.md', `${readme.slice(0, i + start.length)}\n${renderReadmeTable(list)}\n${readme.slice(j)}`);
+  }
+}
+
+const stale = [];
+let written = 0;
+for (const [rel, content] of files) {
+  const abs = path.join(ROOT, rel);
+  const current = await readFile(abs, 'utf8').catch(() => null);
+  if (current === content) continue;
+  if (values.check) {
+    stale.push(rel);
+  } else {
+    await mkdir(path.dirname(abs), { recursive: true });
+    await writeFile(abs, content);
+    written++;
+    console.log(`wrote ${rel}`);
+  }
+}
+
+if (values.check) {
+  if (stale.length) {
+    console.error(red(`Generated files are stale (run npm run generate):\n  ${stale.join('\n  ')}`));
+    process.exit(1);
+  }
+  console.log(green(`All ${files.size} generated files are up to date.`));
+} else {
+  console.log(green(`${files.size} generated files: ${written} written, ${files.size - written} unchanged.`));
+}

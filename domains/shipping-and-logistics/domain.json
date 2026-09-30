@@ -1,0 +1,423 @@
+{
+  "$schema": "../../schema/domain.schema.json",
+  "id": "shipping-and-logistics",
+  "name": "Shipping & Logistics",
+  "summary": "Parcel carriers and postal services: track deliveries, compare rates, buy labels, schedule pickups, find drop-off locations and manage or report problems with incoming deliveries. Tracking auto-detects the carrier from the tracking number and returns the deliveryId plus the change options available, and label purchase can schedule a pickup inline.",
+  "exampleOrigins": ["usps.com", "ups.com", "fedex.com"],
+  "schemaOrgTypes": ["ParcelDelivery", "DeliveryEvent", "Offer", "PostalAddress", "Place", "PostOffice"],
+  "vocabularyExtensions": [],
+  "entities": {
+    "DeliverySummary": {
+      "type": "object",
+      "description": "ParcelDelivery card: status and ETA so 'where is it' needs no extra call.",
+      "properties": {
+        "deliveryId": { "type": "string" },
+        "trackingNumber": { "type": "string" },
+        "carrier": { "type": "string" },
+        "deliveryStatus": { "type": "string", "enum": ["OrderProcessing", "OrderInTransit", "OrderPickupAvailable", "OrderDelivered", "OrderProblem", "OrderReturned"], "description": "OrderProcessing = label created, not yet scanned; OrderPickupAvailable = held for pickup." },
+        "statusDetail": { "type": "string", "description": "Latest scan, e.g. 'Out for delivery'." },
+        "expectedArrivalUntil": { "type": "string", "format": "date-time" },
+        "sender": { "type": "string" },
+        "destination": { "type": "string", "description": "City/region only." }
+      },
+      "required": ["deliveryId", "trackingNumber", "deliveryStatus"]
+    }
+  },
+  "tools": [
+    {
+      "name": "track_delivery",
+      "title": "Track a package",
+      "description": "Track any package by tracking number (carrier auto-detected; works without sign-in). Returns status, ETA, scan history, deliveryId and which changes (hold, redirect, reschedule) are available, so update_delivery or report_delivery_issue can follow directly.",
+      "schemaOrg": { "action": "TrackAction", "object": "ParcelDelivery" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "trackingNumber": { "type": "string", "description": "Tracking number as shown on the label or receipt." }
+        },
+        "required": ["trackingNumber"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "delivery": { "$ref": "#/entities/DeliverySummary" },
+          "events": {
+            "type": "array",
+            "items": { "type": "object", "properties": { "date": { "type": "string", "format": "date-time" }, "location": { "type": "string" }, "status": { "type": "string" } } }
+          },
+          "availableChanges": { "type": "array", "items": { "type": "string", "enum": ["hold_at_location", "redirect", "reschedule", "delivery_instructions"] } }
+        },
+        "required": ["delivery"]
+      },
+      "examples": [
+        {
+          "input": { "trackingNumber": "1Z999AA10123456784" },
+          "output": {
+            "delivery": { "deliveryId": "dl_4471", "trackingNumber": "1Z999AA10123456784", "carrier": "UPS", "deliveryStatus": "OrderInTransit", "statusDetail": "Out for delivery", "expectedArrivalUntil": "2026-09-30T19:00:00-07:00", "sender": "Acme Outdoors", "destination": "Oakland, CA" },
+            "events": [{ "date": "2026-09-30T06:10:00-07:00", "location": "Oakland, CA", "status": "Out for delivery" }],
+            "availableChanges": ["hold_at_location", "redirect", "delivery_instructions"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "list_deliveries",
+      "title": "List my deliveries",
+      "description": "List packages linked to the signed-in user's address or account (incoming or sent), soonest first, with status and ETA. Answers 'what's arriving today' in one call and gives deliveryIds for update_delivery or report_delivery_issue.",
+      "schemaOrg": { "action": null, "object": "ParcelDelivery" },
+      "nounRationale": "'deliveries' is the plural of delivery (ParcelDelivery), per the naming guide.",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "direction": { "type": "string", "enum": ["incoming", "outgoing"], "default": "incoming" },
+          "deliveryStatus": { "type": "string", "enum": ["active", "delivered", "problem", "all"], "default": "active" },
+          "query": { "type": "string", "description": "Filter by sender, tracking number or destination." },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "deliveries": { "type": "array", "items": { "$ref": "#/entities/DeliverySummary" } } },
+        "required": ["deliveries"]
+      },
+      "examples": [
+        {
+          "input": { "direction": "incoming" },
+          "output": { "deliveries": [
+            { "deliveryId": "dl_4471", "trackingNumber": "1Z999AA10123456784", "carrier": "UPS", "deliveryStatus": "OrderInTransit", "statusDetail": "Out for delivery", "expectedArrivalUntil": "2026-09-30T19:00:00-07:00", "sender": "Acme Outdoors", "destination": "Oakland, CA" },
+            { "deliveryId": "dl_4502", "trackingNumber": "9400111899223344556677", "carrier": "USPS", "deliveryStatus": "OrderInTransit", "statusDetail": "In transit to next facility", "expectedArrivalUntil": "2026-10-02T20:00:00-07:00", "sender": "Etsy seller BlueMug", "destination": "Oakland, CA" }
+          ] }
+        }
+      ]
+    },
+    {
+      "name": "get_shipping_rates",
+      "title": "Get shipping rates",
+      "description": "Quote prices and delivery dates for sending a package, one rate per service level. Each rate has a rateId that create_shipping_label accepts directly.",
+      "schemaOrg": { "action": null, "object": "Offer" },
+      "nounRationale": "Each rate is an Offer for a carrier service with price and delivery time (Schema.org OfferShippingDetails/ShippingDeliveryTime).",
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "originPostalCode": { "type": "string", "description": "Ship-from ZIP/postal code." },
+          "destinationPostalCode": { "type": "string", "description": "Ship-to ZIP/postal code." },
+          "destinationCountry": { "type": "string", "default": "US", "description": "ISO 3166-1 alpha-2." },
+          "weight": { "type": "number", "description": "Package weight in weightUnit." },
+          "weightUnit": { "type": "string", "enum": ["lb", "oz", "kg"], "default": "lb" },
+          "dimensions": {
+            "type": "object",
+            "description": "Box size; improves accuracy for large/light boxes.",
+            "properties": { "length": { "type": "number" }, "width": { "type": "number" }, "height": { "type": "number" }, "unit": { "type": "string", "enum": ["in", "cm"], "default": "in" } }
+          },
+          "shipDate": { "type": "string", "format": "date" },
+          "serviceLevel": { "type": "string", "enum": ["economy", "ground", "two_day", "overnight"], "description": "Only return this speed." }
+        },
+        "required": ["originPostalCode", "destinationPostalCode", "weight"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "rates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "rateId": { "type": "string" },
+                "serviceName": { "type": "string" },
+                "price": { "type": "number" },
+                "priceCurrency": { "type": "string" },
+                "transitDays": { "type": "integer" },
+                "expectedArrivalUntil": { "type": "string", "format": "date-time" },
+                "guaranteed": { "type": "boolean" }
+              },
+              "required": ["rateId", "serviceName", "price", "priceCurrency"]
+            }
+          }
+        },
+        "required": ["rates"]
+      },
+      "examples": [
+        {
+          "input": { "originPostalCode": "94107", "destinationPostalCode": "10001", "weight": 2 },
+          "output": { "rates": [
+            { "rateId": "rate_gnd_1", "serviceName": "Ground", "price": 14.35, "priceCurrency": "USD", "transitDays": 5, "expectedArrivalUntil": "2026-10-07T20:00:00-04:00", "guaranteed": false },
+            { "rateId": "rate_2da_1", "serviceName": "2nd Day Air", "price": 38.9, "priceCurrency": "USD", "transitDays": 2, "expectedArrivalUntil": "2026-10-02T20:00:00-04:00", "guaranteed": true }
+          ] }
+        }
+      ]
+    },
+    {
+      "name": "create_shipping_label",
+      "title": "Buy shipping label",
+      "description": "Buy postage for a quoted rate and create the label, charging the user's saved payment method. Optionally schedules a carrier pickup in the same call. Only call when the user explicitly asked to buy/ship; the browser will confirm.",
+      "schemaOrg": { "action": "CreateAction", "object": "ParcelDelivery" },
+      "nounRationale": "A shipping label is the purchased document that creates a ParcelDelivery (tracking number); Schema.org has no label type. consequentialHint is true because it charges postage, overriding the non-consequential default of 'create'.",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "rateId": { "type": "string" },
+          "recipient": {
+            "type": "object",
+            "description": "Recipient name and address; postalCode must match the quote.",
+            "properties": {
+              "name": { "type": "string" },
+              "streetAddress": { "type": "string" },
+              "addressLocality": { "type": "string" },
+              "addressRegion": { "type": "string" },
+              "postalCode": { "type": "string" },
+              "addressCountry": { "type": "string" }
+            },
+            "required": ["name", "streetAddress", "addressLocality", "postalCode"]
+          },
+          "senderAddressId": { "type": "string", "description": "Saved return address; defaults to the account's primary address." },
+          "paymentMethodId": { "type": "string", "description": "Saved payment method; defaults to the account default." },
+          "declaredValue": { "type": "number", "description": "Insured value in USD." },
+          "signatureRequired": { "type": "boolean", "default": false },
+          "pickupDate": { "type": "string", "format": "date", "description": "Also schedule a carrier pickup on this date." }
+        },
+        "required": ["rateId", "recipient"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "delivery": { "$ref": "#/entities/DeliverySummary" },
+          "totalPrice": { "type": "number" },
+          "priceCurrency": { "type": "string" },
+          "labelUrl": { "type": "string", "format": "uri" },
+          "pickupId": { "type": "string" }
+        },
+        "required": ["delivery", "totalPrice", "priceCurrency", "labelUrl"]
+      },
+      "examples": [
+        {
+          "input": { "rateId": "rate_gnd_1", "recipient": { "name": "Jamie Chen", "streetAddress": "350 W 31st St Apt 4B", "addressLocality": "New York", "addressRegion": "NY", "postalCode": "10001", "addressCountry": "US" } },
+          "output": { "delivery": { "deliveryId": "dl_5010", "trackingNumber": "1Z999AA10198765432", "carrier": "UPS", "deliveryStatus": "OrderProcessing", "expectedArrivalUntil": "2026-10-07T20:00:00-04:00", "destination": "New York, NY" }, "totalPrice": 14.35, "priceCurrency": "USD", "labelUrl": "https://example.com/labels/dl_5010.pdf" }
+        }
+      ]
+    },
+    {
+      "name": "schedule_pickup",
+      "title": "Schedule a pickup",
+      "description": "Schedule a carrier pickup of already-labeled packages from the user's address. Returns the confirmation and pickup window. Use create_shipping_label's pickupDate instead when buying a new label.",
+      "schemaOrg": { "action": "ScheduleAction", "object": "ParcelDelivery" },
+      "nounRationale": "A pickup is the first leg of a ParcelDelivery; Schema.org has no pickup type.",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pickupDate": { "type": "string", "format": "date", "description": "Collection date." },
+          "packageCount": { "type": "integer", "minimum": 1, "description": "Number of packages to collect." },
+          "deliveryIds": { "type": "array", "items": { "type": "string" }, "description": "Labels to pick up, if known." },
+          "pickupSpot": { "type": "string", "description": "Where packages will be left, e.g. 'front door'." },
+          "addressId": { "type": "string", "description": "Saved pickup address; defaults to the primary address." }
+        },
+        "required": ["pickupDate", "packageCount"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "pickupId": { "type": "string" },
+          "confirmationNumber": { "type": "string" },
+          "pickupDate": { "type": "string", "format": "date" },
+          "window": { "type": "string", "description": "e.g. '9:00 AM – 5:00 PM'." },
+          "price": { "type": "number" },
+          "priceCurrency": { "type": "string" }
+        },
+        "required": ["pickupId", "confirmationNumber", "pickupDate"]
+      },
+      "examples": [
+        { "input": { "pickupDate": "2026-10-01", "packageCount": 2, "pickupSpot": "front porch" }, "output": { "pickupId": "pu_880", "confirmationNumber": "WTC61234567", "pickupDate": "2026-10-01", "window": "9:00 AM – 5:00 PM", "price": 0, "priceCurrency": "USD" } }
+      ]
+    },
+    {
+      "name": "update_delivery",
+      "title": "Change a delivery",
+      "description": "Change an in-transit incoming delivery: hold at a carrier location, redirect to another address, reschedule, or add delivery instructions. Use a change listed in availableChanges from track_delivery. Some changes carry a fee.",
+      "schemaOrg": { "action": "UpdateAction", "object": "ParcelDelivery" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "deliveryId": { "type": "string" },
+          "change": { "type": "string", "enum": ["hold_at_location", "redirect", "reschedule", "delivery_instructions"] },
+          "locationId": { "type": "string", "description": "For hold_at_location: from search_drop_off_locations; defaults to the nearest eligible location." },
+          "newAddress": { "$ref": "common#/entities/PostalAddress" },
+          "deliveryDate": { "type": "string", "format": "date", "description": "For reschedule." },
+          "instructions": { "type": "string", "description": "For delivery_instructions, e.g. 'Leave at side door'." }
+        },
+        "required": ["deliveryId", "change"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "delivery": { "$ref": "#/entities/DeliverySummary" },
+          "fee": { "$ref": "common#/entities/PriceSpecification" },
+          "holdLocation": { "type": "string", "description": "Name and address when held for pickup." }
+        },
+        "required": ["delivery"]
+      },
+      "examples": [
+        {
+          "input": { "deliveryId": "dl_4471", "change": "hold_at_location" },
+          "output": { "delivery": { "deliveryId": "dl_4471", "trackingNumber": "1Z999AA10123456784", "carrier": "UPS", "deliveryStatus": "OrderInTransit", "statusDetail": "Hold at location requested", "expectedArrivalUntil": "2026-10-01T19:00:00-07:00" }, "fee": { "price": 0, "priceCurrency": "USD" }, "holdLocation": "The UPS Store #4102, 5214 Broadway, Oakland, CA" }
+        }
+      ]
+    },
+    {
+      "name": "search_drop_off_locations",
+      "title": "Find drop-off locations",
+      "description": "Find nearby carrier locations (post offices, stores, drop boxes, lockers) with hours, today's last pickup time and services. Returns locationId for update_delivery hold_at_location.",
+      "schemaOrg": { "action": "SearchAction", "object": "Place" },
+      "nounRationale": "Carrier counters, stores, drop boxes and lockers are Places (PostOffice, LocalBusiness); 'drop-off location' is the carriers' UI term.",
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": { "type": "string", "description": "Address, postal code, city or 'current location'." },
+          "locationType": { "type": "string", "enum": ["post_office", "retail_store", "drop_box", "locker"] },
+          "service": { "type": "string", "enum": ["drop_off", "hold_for_pickup", "passport", "po_box", "packing"] },
+          "openNow": { "type": "boolean", "default": false },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 20, "default": 5 }
+        },
+        "required": ["location"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "locations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "locationId": { "type": "string" },
+                "name": { "type": "string" },
+                "locationType": { "type": "string" },
+                "address": { "type": "string" },
+                "distance": { "type": "string", "description": "e.g. '0.6 mi'." },
+                "openNow": { "type": "boolean" },
+                "hoursToday": { "type": "string" },
+                "lastPickupTime": { "type": "string", "description": "Today's last collection, e.g. '5:00 PM'." }
+              },
+              "required": ["locationId", "name", "address"]
+            }
+          }
+        },
+        "required": ["locations"]
+      },
+      "examples": [
+        {
+          "input": { "location": "94612", "openNow": true },
+          "output": { "locations": [{ "locationId": "loc_4102", "name": "The UPS Store #4102", "locationType": "retail_store", "address": "5214 Broadway, Oakland, CA 94618", "distance": "0.8 mi", "openNow": true, "hoursToday": "8:00 AM – 7:00 PM", "lastPickupTime": "5:30 PM" }] }
+        }
+      ]
+    },
+    {
+      "name": "report_delivery_issue",
+      "title": "Report a delivery problem",
+      "description": "File a missing, damaged or wrong-address report (or insurance claim) for a delivery. Returns a case id and next steps. Only call when the user asks to report or claim.",
+      "schemaOrg": { "action": null, "object": "ParcelDelivery" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "deliveryId": { "type": "string" },
+          "issueType": { "type": "string", "enum": ["not_received", "damaged", "missing_contents", "delayed", "wrong_address"] },
+          "details": { "type": "string", "description": "User's description in their own words." },
+          "fileClaim": { "type": "boolean", "default": false, "description": "Also start an insurance claim for reimbursement." }
+        },
+        "required": ["deliveryId", "issueType"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": { "type": "string" },
+          "status": { "type": "string", "enum": ["submitted", "under_review", "resolved"] },
+          "nextSteps": { "type": "string" },
+          "responseBy": { "type": "string", "format": "date" }
+        },
+        "required": ["caseId", "status"]
+      },
+      "examples": [
+        { "input": { "deliveryId": "dl_4390", "issueType": "not_received", "details": "Marked delivered Monday but nothing at my door." }, "output": { "caseId": "case_2231", "status": "submitted", "nextSteps": "Carrier will contact the driver and search; check again in 2 business days.", "responseBy": "2026-10-02" } }
+      ]
+    }
+  ],
+  "cujs": [
+    {
+      "id": "track-package",
+      "title": "Track a package by tracking number",
+      "prevalence": "high",
+      "userProvides": ["trackingNumber"],
+      "path": [{ "tool": "track_delivery", "args": { "trackingNumber": "$user.trackingNumber" } }]
+    },
+    {
+      "id": "check-incoming-deliveries",
+      "title": "What's arriving today?",
+      "description": "list_deliveries carries status and ETA, so no per-package tracking call is needed.",
+      "prevalence": "high",
+      "userProvides": [],
+      "path": [{ "tool": "list_deliveries", "args": { "direction": "incoming" } }]
+    },
+    {
+      "id": "compare-shipping-rates",
+      "title": "How much to ship a package?",
+      "prevalence": "high",
+      "userProvides": ["originPostalCode", "destinationPostalCode", "weight"],
+      "path": [{ "tool": "get_shipping_rates", "args": { "originPostalCode": "$user.originPostalCode", "destinationPostalCode": "$user.destinationPostalCode", "weight": "$user.weight" } }]
+    },
+    {
+      "id": "ship-package",
+      "title": "Buy a label and ship a package (optionally with pickup)",
+      "description": "The rate carries a rateId, and pickup is inlined into label purchase, so shipping plus pickup is two calls.",
+      "prevalence": "medium",
+      "userProvides": ["originPostalCode", "destinationPostalCode", "weight", "recipient"],
+      "path": [
+        { "tool": "get_shipping_rates", "args": { "originPostalCode": "$user.originPostalCode", "destinationPostalCode": "$user.destinationPostalCode", "weight": "$user.weight" } },
+        { "tool": "create_shipping_label", "args": { "rateId": "$steps.0.rates.0.rateId", "recipient": "$user.recipient" } }
+      ]
+    },
+    {
+      "id": "schedule-pickup",
+      "title": "Schedule a pickup for labeled packages",
+      "prevalence": "medium",
+      "userProvides": ["pickupDate", "packageCount"],
+      "path": [{ "tool": "schedule_pickup", "args": { "pickupDate": "$user.pickupDate", "packageCount": "$user.packageCount" } }]
+    },
+    {
+      "id": "hold-or-redirect-package",
+      "title": "Hold a package at a location or redirect it",
+      "description": "Tracking resolves the carrier, returns deliveryId and confirms the change is available before committing.",
+      "prevalence": "medium",
+      "userProvides": ["trackingNumber", "change"],
+      "path": [
+        { "tool": "track_delivery", "args": { "trackingNumber": "$user.trackingNumber" } },
+        { "tool": "update_delivery", "args": { "deliveryId": "$steps.0.delivery.deliveryId", "change": "$user.change" } }
+      ]
+    },
+    {
+      "id": "find-drop-off-location",
+      "title": "Find a nearby post office or drop-off point",
+      "prevalence": "medium",
+      "userProvides": ["location"],
+      "path": [{ "tool": "search_drop_off_locations", "args": { "location": "$user.location" } }]
+    },
+    {
+      "id": "report-missing-package",
+      "title": "Report a package marked delivered but not received",
+      "prevalence": "medium",
+      "userProvides": ["query", "issueType"],
+      "path": [
+        { "tool": "list_deliveries", "args": { "direction": "incoming", "deliveryStatus": "delivered", "query": "$user.query" } },
+        { "tool": "report_delivery_issue", "args": { "deliveryId": "$steps.0.deliveries.0.deliveryId", "issueType": "$user.issueType" } }
+      ]
+    }
+  ]
+}

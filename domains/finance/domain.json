@@ -1,0 +1,557 @@
+{
+  "$schema": "../../schema/domain.schema.json",
+  "id": "finance",
+  "name": "Banking & Investing",
+  "summary": "Retail banking, payments and brokerage: balances, transactions, transfers, P2P payments, bill pay, card controls, disputes, quotes and trades. list_accounts carries balances, card-payment due amounts and cardIds, and list_holdings carries per-account buying power, so every money-moving CUJ is two calls. Money only moves to the user's own accounts or saved payees; account, routing and card numbers are never inputs and always masked in outputs.",
+  "exampleOrigins": ["chase.com", "bankofamerica.com", "paypal.com", "fidelity.com", "robinhood.com", "coinbase.com"],
+  "schemaOrgTypes": ["BankAccount", "PaymentCard", "MoneyTransfer", "Invoice", "FinancialProduct", "Order"],
+  "vocabularyExtensions": [
+    { "term": "Transaction", "kind": "type", "rationale": "Schema.org has no type for a posted account ledger entry (card purchase, deposit, fee). MoneyTransfer is an Action describing a transfer being initiated, not a statement line." },
+    { "term": "Payee", "kind": "type", "rationale": "A saved recipient (biller or person) is a user-owned address-book entry; Schema.org Person/Organization describe the party itself, not the user's verified, masked payment destination." }
+  ],
+  "entities": {
+    "AccountSummary": {
+      "type": "object",
+      "description": "Account card: enough to answer balance questions and to pick accountId/cardId for the next call.",
+      "properties": {
+        "accountId": { "type": "string" },
+        "name": { "type": "string", "description": "e.g. 'Total Checking', 'Sapphire Preferred'." },
+        "accountType": { "type": "string", "enum": ["checking", "savings", "credit_card", "loan", "brokerage", "retirement", "crypto"] },
+        "accountNumberMasked": { "type": "string", "description": "e.g. '••••1234'." },
+        "balance": { "type": "number", "description": "Current balance; amount owed for credit cards and loans." },
+        "availableBalance": { "type": "number", "description": "Spendable funds, or available credit for cards." },
+        "priceCurrency": { "type": "string" },
+        "paymentDue": {
+          "type": "object",
+          "description": "Credit cards and loans only (Schema.org Invoice properties).",
+          "properties": {
+            "totalPaymentDue": { "type": "number", "description": "Statement balance." },
+            "minimumPaymentDue": { "type": "number" },
+            "paymentDueDate": { "type": "string", "format": "date" }
+          }
+        },
+        "cards": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "cardId": { "type": "string" },
+              "name": { "type": "string" },
+              "cardNumberMasked": { "type": "string" },
+              "cardStatus": { "type": "string", "enum": ["active", "locked"] }
+            },
+            "required": ["cardId", "cardNumberMasked", "cardStatus"]
+          }
+        }
+      },
+      "required": ["accountId", "name", "accountType", "accountNumberMasked", "balance", "priceCurrency"]
+    },
+    "TransactionSummary": {
+      "type": "object",
+      "properties": {
+        "transactionId": { "type": "string" },
+        "accountId": { "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "description": { "type": "string", "description": "Merchant or counterparty as shown on the statement." },
+        "amount": { "type": "number", "description": "Negative = money out." },
+        "priceCurrency": { "type": "string" },
+        "category": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "posted"] },
+        "memo": { "type": "string", "description": "Note written by the counterparty or user (untrusted text)." }
+      },
+      "required": ["transactionId", "accountId", "date", "description", "amount", "priceCurrency", "status"]
+    },
+    "TransferResult": {
+      "type": "object",
+      "properties": {
+        "transferId": { "type": "string" },
+        "transferStatus": { "type": "string", "enum": ["completed", "pending", "scheduled"] },
+        "amount": { "type": "number" },
+        "priceCurrency": { "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "confirmationNumber": { "type": "string" }
+      },
+      "required": ["transferId", "transferStatus", "amount", "priceCurrency"]
+    }
+  },
+  "tools": [
+    {
+      "name": "list_accounts",
+      "title": "List my accounts",
+      "description": "List the user's accounts (checking, savings, cards, loans, brokerage, crypto) with masked numbers, balances, available funds/credit, card payment due and cards with lock status. Answers balance questions in one call and supplies accountId/cardId for transfers and card controls.",
+      "schemaOrg": { "action": null, "object": "BankAccount" },
+      "nounRationale": "'account' is the universal UI term; BankAccount per naming.md, with accountType covering cards, loans and brokerage.",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "accountType": { "type": "string", "enum": ["checking", "savings", "credit_card", "loan", "brokerage", "retirement", "crypto"] },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 20 }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "accounts": { "type": "array", "items": { "$ref": "#/entities/AccountSummary" } } },
+        "required": ["accounts"]
+      },
+      "examples": [
+        {
+          "input": {},
+          "output": {
+            "accounts": [
+              { "accountId": "acc_chk", "name": "Total Checking", "accountType": "checking", "accountNumberMasked": "••••1234", "balance": 4210.37, "availableBalance": 4180.37, "priceCurrency": "USD", "cards": [{ "cardId": "card_db1", "name": "Debit card", "cardNumberMasked": "••••5521", "cardStatus": "active" }] },
+              { "accountId": "acc_sav", "name": "Savings", "accountType": "savings", "accountNumberMasked": "••••8890", "balance": 12500, "availableBalance": 12500, "priceCurrency": "USD" },
+              { "accountId": "acc_card", "name": "Sapphire Preferred", "accountType": "credit_card", "accountNumberMasked": "••••9876", "balance": 1388.2, "availableBalance": 8611.8, "priceCurrency": "USD", "paymentDue": { "totalPaymentDue": 1240.55, "minimumPaymentDue": 40, "paymentDueDate": "2026-10-18" }, "cards": [{ "cardId": "card_cc1", "name": "Sapphire Preferred", "cardNumberMasked": "••••9876", "cardStatus": "active" }] }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "list_transactions",
+      "title": "Search my transactions",
+      "description": "Find the user's transactions across accounts (or one accountId) by merchant/keyword, date range, amount and category. Returns totalAmount for the matches, so 'how much did I spend on X' is one call; transactionId feeds report_transaction.",
+      "schemaOrg": { "action": null, "object": "Transaction" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "accountId": { "type": "string" },
+          "query": { "type": "string", "description": "Merchant, payee or keyword." },
+          "startDate": { "type": "string", "format": "date" },
+          "endDate": { "type": "string", "format": "date" },
+          "minAmount": { "type": "number", "description": "Absolute amount." },
+          "maxAmount": { "type": "number", "description": "Absolute amount." },
+          "category": { "type": "string", "description": "e.g. groceries, dining, travel, income." },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 20 },
+          "cursor": { "type": "string" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "transactions": { "type": "array", "items": { "$ref": "#/entities/TransactionSummary" } },
+          "totalAmount": { "type": "number", "description": "Sum of all matches (not just this page)." },
+          "nextCursor": { "type": "string" }
+        },
+        "required": ["transactions"]
+      },
+      "examples": [
+        {
+          "input": { "query": "whole foods", "startDate": "2026-09-01" },
+          "output": {
+            "transactions": [
+              { "transactionId": "txn_501", "accountId": "acc_card", "date": "2026-09-27", "description": "WHOLE FOODS MKT #102", "amount": -86.4, "priceCurrency": "USD", "category": "groceries", "status": "posted" },
+              { "transactionId": "txn_488", "accountId": "acc_card", "date": "2026-09-14", "description": "WHOLE FOODS MKT #102", "amount": -112.09, "priceCurrency": "USD", "category": "groceries", "status": "posted" }
+            ],
+            "totalAmount": -198.49
+          }
+        }
+      ]
+    },
+    {
+      "name": "transfer_money",
+      "title": "Transfer between my accounts",
+      "description": "Move money between the user's own accounts, including paying one of their credit cards from checking (toAccountId = the card account). Both ids come from list_accounts; can be scheduled or recurring. Only call when the user asked to transfer or pay.",
+      "schemaOrg": { "action": "TransferAction", "object": "MoneyTransfer" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "fromAccountId": { "type": "string", "description": "Source account (accountId from list_accounts)." },
+          "toAccountId": { "type": "string", "description": "Destination account (accountId from list_accounts)." },
+          "amount": { "type": "number", "exclusiveMinimum": 0, "description": "In the account currency." },
+          "date": { "type": "string", "format": "date", "description": "Send date; default today." },
+          "frequency": { "type": "string", "enum": ["once", "weekly", "biweekly", "monthly"], "default": "once" },
+          "memo": { "type": "string" }
+        },
+        "required": ["fromAccountId", "toAccountId", "amount"]
+      },
+      "outputSchema": { "$ref": "#/entities/TransferResult" },
+      "examples": [
+        { "input": { "fromAccountId": "acc_chk", "toAccountId": "acc_sav", "amount": 500 }, "output": { "transferId": "tr_901", "transferStatus": "completed", "amount": 500, "priceCurrency": "USD", "date": "2026-09-30", "confirmationNumber": "TRF-55120" } }
+      ]
+    },
+    {
+      "name": "list_payees",
+      "title": "List saved payees",
+      "description": "List the user's saved payees: billers (with amount and date due) and people for P2P/Zelle. Filter by name. Supplies payeeId for pay_bill and send_money.",
+      "schemaOrg": { "action": null, "object": "Payee" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Payee name, e.g. 'PG&E' or 'Jamie'." },
+          "payeeType": { "type": "string", "enum": ["biller", "person"] },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "payees": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "payeeId": { "type": "string" },
+                "name": { "type": "string" },
+                "payeeType": { "type": "string", "enum": ["biller", "person"] },
+                "identifierMasked": { "type": "string", "description": "Masked biller account number, email or phone." },
+                "amountDue": { "$ref": "common#/entities/PriceSpecification" },
+                "paymentDueDate": { "type": "string", "format": "date" }
+              },
+              "required": ["payeeId", "name", "payeeType"]
+            }
+          }
+        },
+        "required": ["payees"]
+      },
+      "examples": [
+        {
+          "input": { "query": "pg&e" },
+          "output": { "payees": [{ "payeeId": "pay_pge", "name": "PG&E", "payeeType": "biller", "identifierMasked": "••••3301", "amountDue": { "price": 142.18, "priceCurrency": "USD" }, "paymentDueDate": "2026-10-09" }] }
+        },
+        {
+          "input": { "query": "jamie", "payeeType": "person" },
+          "output": { "payees": [{ "payeeId": "pay_jamie", "name": "Jamie Chen", "payeeType": "person", "identifierMasked": "j•••@gmail.com" }] }
+        }
+      ]
+    },
+    {
+      "name": "pay_bill",
+      "title": "Pay a bill",
+      "description": "Pay or schedule a payment to a saved biller (payeeId from list_payees, which also shows the amount due). Only call when the user asked to pay.",
+      "schemaOrg": { "action": "PayAction", "object": "Invoice" },
+      "nounRationale": "A bill is a Schema.org Invoice.",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "payeeId": { "type": "string" },
+          "amount": { "type": "number", "exclusiveMinimum": 0, "description": "In the account currency." },
+          "paymentDate": { "type": "string", "format": "date", "description": "Default: next business day." },
+          "accountId": { "type": "string", "description": "Funding account; default the one last used for this payee." }
+        },
+        "required": ["payeeId", "amount"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "paymentId": { "type": "string" },
+          "paymentStatus": { "type": "string", "enum": ["scheduled", "completed", "pending"] },
+          "amount": { "type": "number" },
+          "priceCurrency": { "type": "string" },
+          "paymentDate": { "type": "string", "format": "date" },
+          "confirmationNumber": { "type": "string" }
+        },
+        "required": ["paymentId", "paymentStatus", "amount"]
+      },
+      "examples": [
+        { "input": { "payeeId": "pay_pge", "amount": 142.18 }, "output": { "paymentId": "bp_311", "paymentStatus": "scheduled", "amount": 142.18, "priceCurrency": "USD", "paymentDate": "2026-10-01", "confirmationNumber": "BP-77812" } }
+      ]
+    },
+    {
+      "name": "send_money",
+      "title": "Send money to a contact",
+      "description": "Send money to a saved person (Zelle/P2P); payeeId from list_payees with payeeType person. New recipients must be added and verified in the site UI. Only call when the user explicitly asked to send money.",
+      "schemaOrg": { "action": "SendAction", "object": "MoneyTransfer" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "payeeId": { "type": "string" },
+          "amount": { "type": "number", "exclusiveMinimum": 0, "description": "In the account currency." },
+          "memo": { "type": "string", "description": "Note shown to the recipient." },
+          "accountId": { "type": "string", "description": "Funding account; default primary checking or balance." }
+        },
+        "required": ["payeeId", "amount"]
+      },
+      "outputSchema": { "$ref": "#/entities/TransferResult" },
+      "examples": [
+        { "input": { "payeeId": "pay_jamie", "amount": 40, "memo": "Dinner" }, "output": { "transferId": "tr_902", "transferStatus": "completed", "amount": 40, "priceCurrency": "USD", "date": "2026-09-30", "confirmationNumber": "ZL-66031" } }
+      ]
+    },
+    {
+      "name": "update_card_status",
+      "title": "Lock or unlock a card",
+      "description": "Lock or unlock a debit/credit card (cardId from list_accounts). Locking blocks new purchases immediately; unlocking re-enables spending, so confirm with the user.",
+      "schemaOrg": { "action": "UpdateAction", "object": "PaymentCard" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cardId": { "type": "string" },
+          "cardStatus": { "type": "string", "enum": ["locked", "active"] }
+        },
+        "required": ["cardId", "cardStatus"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "cardId": { "type": "string" },
+          "cardNumberMasked": { "type": "string" },
+          "cardStatus": { "type": "string", "enum": ["locked", "active"] }
+        },
+        "required": ["cardId", "cardStatus"]
+      },
+      "examples": [
+        { "input": { "cardId": "card_db1", "cardStatus": "locked" }, "output": { "cardId": "card_db1", "cardNumberMasked": "••••5521", "cardStatus": "locked" } }
+      ]
+    },
+    {
+      "name": "report_transaction",
+      "title": "Report or dispute a transaction",
+      "description": "Report a transaction as fraud or dispute it (transactionId from list_transactions). Set lockCard to also lock the card used in the same call. Files a case with the institution.",
+      "schemaOrg": { "action": null, "object": "Transaction" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "transactionId": { "type": "string" },
+          "reason": { "type": "string", "enum": ["unauthorized", "not_received", "duplicate", "wrong_amount", "canceled_subscription", "other"] },
+          "details": { "type": "string", "description": "The user's explanation in their own words." },
+          "lockCard": { "type": "boolean", "default": false }
+        },
+        "required": ["transactionId", "reason"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": { "type": "string" },
+          "caseStatus": { "type": "string", "enum": ["submitted", "under_review", "resolved"] },
+          "provisionalCredit": { "$ref": "common#/entities/PriceSpecification" },
+          "cardLocked": { "type": "boolean" }
+        },
+        "required": ["caseId", "caseStatus"]
+      },
+      "examples": [
+        { "input": { "transactionId": "txn_512", "reason": "unauthorized", "lockCard": true }, "output": { "caseId": "case_7731", "caseStatus": "submitted", "provisionalCredit": { "price": 89.99, "priceCurrency": "USD" }, "cardLocked": true } }
+      ]
+    },
+    {
+      "name": "get_quote",
+      "title": "Get a market quote",
+      "description": "Current price and daily change for a stock, ETF, fund or crypto asset by ticker (or name). Use to answer price questions or before a trade.",
+      "schemaOrg": { "action": null, "object": "FinancialProduct" },
+      "nounRationale": "A market quote is the current price of a FinancialProduct; Schema.org has no security or quote type (Quotation means a quoted text).",
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "symbol": { "type": "string", "description": "Ticker or pair, e.g. AAPL, VOO, BTC-USD; a company or asset name also works." }
+        },
+        "required": ["symbol"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "symbol": { "type": "string" },
+          "name": { "type": "string" },
+          "price": { "type": "number" },
+          "priceCurrency": { "type": "string" },
+          "change": { "type": "number" },
+          "changePercent": { "type": "number" },
+          "marketState": { "type": "string", "enum": ["open", "closed", "pre_market", "after_hours"] },
+          "asOf": { "type": "string", "format": "date-time" }
+        },
+        "required": ["symbol", "price", "priceCurrency"]
+      },
+      "examples": [
+        { "input": { "symbol": "NVDA" }, "output": { "symbol": "NVDA", "name": "NVIDIA Corp", "price": 182.35, "priceCurrency": "USD", "change": 2.14, "changePercent": 1.19, "marketState": "open", "asOf": "2026-09-30T11:45:00-04:00" } }
+      ]
+    },
+    {
+      "name": "list_holdings",
+      "title": "List my holdings",
+      "description": "The user's investment positions grouped by account, with quantity, market value, gain/loss and each account's buying power. Answers portfolio questions and supplies accountId and quantities for place_trade_order.",
+      "schemaOrg": { "action": null, "object": "FinancialProduct" },
+      "nounRationale": "A holding is a position in a FinancialProduct; Schema.org has no position/holding type.",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "accountId": { "type": "string" },
+          "symbol": { "type": "string" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 50 }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "accountId": { "type": "string" },
+                "name": { "type": "string" },
+                "buyingPower": { "type": "number", "description": "Cash available to buy." },
+                "totalValue": { "type": "number" },
+                "priceCurrency": { "type": "string" },
+                "holdings": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "symbol": { "type": "string" },
+                      "name": { "type": "string" },
+                      "quantity": { "type": "number" },
+                      "price": { "type": "number" },
+                      "marketValue": { "type": "number" },
+                      "gainLoss": { "type": "number", "description": "Unrealized, vs. cost basis." }
+                    },
+                    "required": ["symbol", "quantity", "marketValue"]
+                  }
+                }
+              },
+              "required": ["accountId", "name", "holdings"]
+            }
+          }
+        },
+        "required": ["accounts"]
+      },
+      "examples": [
+        {
+          "input": {},
+          "output": { "accounts": [{ "accountId": "acc_brk", "name": "Individual Brokerage", "buyingPower": 3250, "totalValue": 48210.5, "priceCurrency": "USD", "holdings": [{ "symbol": "VOO", "name": "Vanguard S&P 500 ETF", "quantity": 60, "price": 561.2, "marketValue": 33672, "gainLoss": 6120.4 }, { "symbol": "TSLA", "name": "Tesla Inc", "quantity": 35, "price": 415.39, "marketValue": 14538.5, "gainLoss": -842.1 }] }] }
+        }
+      ]
+    },
+    {
+      "name": "place_trade_order",
+      "title": "Place a trade",
+      "description": "Buy or sell a stock, ETF or crypto asset in an investment account (accountId from list_holdings or list_accounts), by quantity or cash amount, as a market, limit or stop order. Only call when the user explicitly asked to trade.",
+      "schemaOrg": { "action": "OrderAction", "object": "Order" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "accountId": { "type": "string" },
+          "symbol": { "type": "string", "description": "Ticker or pair, e.g. VOO, BTC-USD." },
+          "side": { "type": "string", "enum": ["buy", "sell"] },
+          "quantity": { "type": "number", "exclusiveMinimum": 0, "description": "Shares/units; fractions allowed where supported." },
+          "amount": { "type": "number", "exclusiveMinimum": 0, "description": "Cash amount instead of quantity." },
+          "orderType": { "type": "string", "enum": ["market", "limit", "stop", "stop_limit"], "default": "market" },
+          "limitPrice": { "type": "number" },
+          "stopPrice": { "type": "number" },
+          "timeInForce": { "type": "string", "enum": ["day", "gtc"], "default": "day" }
+        },
+        "required": ["accountId", "symbol", "side"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": { "type": "string" },
+          "orderStatus": { "type": "string", "enum": ["accepted", "filled", "partially_filled", "rejected"] },
+          "symbol": { "type": "string", "description": "Ticker or pair, e.g. VOO, BTC-USD." },
+          "side": { "type": "string" },
+          "quantity": { "type": "number" },
+          "averagePrice": { "type": "number" },
+          "estimatedTotal": { "type": "number" },
+          "priceCurrency": { "type": "string" }
+        },
+        "required": ["orderId", "orderStatus", "symbol", "side"]
+      },
+      "examples": [
+        { "input": { "accountId": "acc_brk", "symbol": "VOO", "side": "buy", "quantity": 5 }, "output": { "orderId": "ord_4410", "orderStatus": "filled", "symbol": "VOO", "side": "buy", "quantity": 5, "averagePrice": 561.18, "estimatedTotal": 2805.9, "priceCurrency": "USD" } }
+      ]
+    }
+  ],
+  "cujs": [
+    {
+      "id": "check-balance",
+      "title": "Check account balances",
+      "prevalence": "high",
+      "userProvides": [],
+      "path": [{ "tool": "list_accounts" }]
+    },
+    {
+      "id": "find-transactions",
+      "title": "Find transactions / how much did I spend",
+      "description": "totalAmount answers spend questions without paging.",
+      "prevalence": "high",
+      "userProvides": ["query", "startDate"],
+      "path": [{ "tool": "list_transactions", "args": { "query": "$user.query", "startDate": "$user.startDate" } }]
+    },
+    {
+      "id": "transfer-between-accounts",
+      "title": "Transfer money between my accounts (incl. paying my credit card)",
+      "prevalence": "high",
+      "userProvides": ["amount"],
+      "path": [
+        { "tool": "list_accounts" },
+        { "tool": "transfer_money", "args": { "fromAccountId": "$steps.0.accounts.0.accountId", "toAccountId": "$steps.0.accounts.1.accountId", "amount": "$user.amount" } }
+      ]
+    },
+    {
+      "id": "pay-bill",
+      "title": "Pay a bill to a saved biller",
+      "description": "list_payees carries amountDue, so the amount needs no extra lookup.",
+      "prevalence": "medium",
+      "userProvides": ["query"],
+      "path": [
+        { "tool": "list_payees", "args": { "query": "$user.query", "payeeType": "biller" } },
+        { "tool": "pay_bill", "args": { "payeeId": "$steps.0.payees.0.payeeId", "amount": "$steps.0.payees.0.amountDue.price" } }
+      ]
+    },
+    {
+      "id": "send-money",
+      "title": "Send money to a friend",
+      "prevalence": "high",
+      "userProvides": ["query", "amount", "memo"],
+      "path": [
+        { "tool": "list_payees", "args": { "query": "$user.query", "payeeType": "person" } },
+        { "tool": "send_money", "args": { "payeeId": "$steps.0.payees.0.payeeId", "amount": "$user.amount", "memo": "$user.memo" } }
+      ]
+    },
+    {
+      "id": "lock-card",
+      "title": "Lock a lost or stolen card",
+      "prevalence": "medium",
+      "userProvides": [],
+      "path": [
+        { "tool": "list_accounts" },
+        { "tool": "update_card_status", "args": { "cardId": "$steps.0.accounts.0.cards.0.cardId", "cardStatus": "locked" } }
+      ]
+    },
+    {
+      "id": "dispute-transaction",
+      "title": "Report a fraudulent or wrong charge",
+      "prevalence": "medium",
+      "userProvides": ["query", "reason"],
+      "path": [
+        { "tool": "list_transactions", "args": { "query": "$user.query" } },
+        { "tool": "report_transaction", "args": { "transactionId": "$steps.0.transactions.0.transactionId", "reason": "$user.reason" } }
+      ]
+    },
+    {
+      "id": "get-quote",
+      "title": "Look up a stock or crypto price",
+      "prevalence": "high",
+      "userProvides": ["symbol"],
+      "path": [{ "tool": "get_quote", "args": { "symbol": "$user.symbol" } }]
+    },
+    {
+      "id": "buy-stock",
+      "title": "Buy shares in my brokerage account",
+      "description": "list_holdings returns accountId and buyingPower; the same path sells a position using holdings[].quantity.",
+      "prevalence": "medium",
+      "userProvides": ["symbol", "quantity"],
+      "path": [
+        { "tool": "list_holdings" },
+        { "tool": "place_trade_order", "args": { "accountId": "$steps.0.accounts.0.accountId", "symbol": "$user.symbol", "side": "buy", "quantity": "$user.quantity" } }
+      ]
+    }
+  ]
+}

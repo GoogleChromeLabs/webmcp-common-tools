@@ -1,0 +1,457 @@
+{
+  "$schema": "../../schema/domain.schema.json",
+  "id": "food-and-dining",
+  "name": "Food & Dining",
+  "summary": "Restaurant discovery, table reservations and delivery/pickup ordering. search_restaurants returns bookable slotIds when a date/time/party size is given and matching menu items for dish queries, so booking a table is two calls and ordering a dish is three (checkout is shared with commerce).",
+  "exampleOrigins": ["opentable.com", "doordash.com", "ubereats.com", "yelp.com", "tripadvisor.com"],
+  "schemaOrgTypes": ["Restaurant", "FoodEstablishment", "Menu", "MenuItem", "FoodEstablishmentReservation", "Order", "OrderItem", "Review"],
+  "vocabularyExtensions": [
+    { "term": "Cart", "kind": "type", "rationale": "Schema.org has no shopping-cart type; a food cart is a pre-Order collection of MenuItems from one restaurant (same concept as commerce's Cart)." }
+  ],
+  "entities": {
+    "MenuItem": {
+      "type": "object",
+      "description": "Orderable dish with its selectable options; enough to call add_to_cart.",
+      "properties": {
+        "menuItemId": { "type": "string" },
+        "name": { "type": "string" },
+        "price": { "type": "number" },
+        "priceCurrency": { "type": "string" },
+        "options": {
+          "type": "object",
+          "description": "Option groups and choices, e.g. {\"Spice level\":[\"Mild\",\"Medium\",\"Hot\"]}.",
+          "additionalProperties": { "type": "array", "items": { "type": "string" } }
+        },
+        "requiredOptions": { "type": "array", "items": { "type": "string" }, "description": "Option groups that must be chosen." },
+        "suitableForDiet": { "type": "array", "items": { "type": "string" }, "description": "Schema.org RestrictedDiet members, e.g. VeganDiet, GlutenFreeDiet." }
+      },
+      "required": ["menuItemId", "name", "price"]
+    },
+    "RestaurantSummary": {
+      "type": "object",
+      "description": "Restaurant card with decision fields plus bookable slots / matching dishes when requested.",
+      "properties": {
+        "restaurantId": { "type": "string" },
+        "name": { "type": "string" },
+        "servesCuisine": { "type": "array", "items": { "type": "string" } },
+        "priceRange": { "type": "string", "description": "'$' to '$$$$'." },
+        "ratingValue": { "type": "number" },
+        "reviewCount": { "type": "integer" },
+        "addressLocality": { "type": "string", "description": "Neighborhood or city." },
+        "distanceMiles": { "type": "number" },
+        "openNow": { "type": "boolean" },
+        "acceptsReservations": { "type": "boolean" },
+        "deliveryFee": { "type": "number" },
+        "deliveryMinutes": { "type": "integer", "description": "Estimated delivery time." },
+        "availableSlots": {
+          "type": "array",
+          "description": "Bookable table times for the requested date/time/partySize.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "slotId": { "type": "string" },
+              "startTime": { "type": "string", "format": "date-time" },
+              "seatingType": { "type": "string", "description": "e.g. Dining room, Bar, Patio." }
+            },
+            "required": ["slotId", "startTime"]
+          }
+        },
+        "matchingItems": { "type": "array", "items": { "$ref": "#/entities/MenuItem" }, "description": "Menu items matching a dish query." },
+        "url": { "type": "string", "format": "uri" }
+      },
+      "required": ["restaurantId", "name"]
+    },
+    "CartSummary": {
+      "type": "object",
+      "properties": {
+        "restaurantId": { "type": "string" },
+        "restaurantName": { "type": "string" },
+        "itemCount": { "type": "integer" },
+        "subtotal": { "type": "number" },
+        "priceCurrency": { "type": "string" },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "lineItemId": { "type": "string" },
+              "menuItemId": { "type": "string" },
+              "name": { "type": "string" },
+              "options": { "type": "object", "additionalProperties": { "type": "string" } },
+              "quantity": { "type": "integer" },
+              "price": { "type": "number" }
+            },
+            "required": ["lineItemId", "menuItemId", "name", "quantity", "price"]
+          }
+        }
+      },
+      "required": ["itemCount", "subtotal", "priceCurrency", "items"]
+    },
+    "FoodOrderSummary": {
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string" },
+        "orderDate": { "type": "string", "format": "date-time" },
+        "orderStatus": { "type": "string", "enum": ["OrderProcessing", "OrderInTransit", "OrderPickupAvailable", "OrderDelivered", "OrderCancelled", "OrderProblem"] },
+        "restaurantId": { "type": "string" },
+        "restaurantName": { "type": "string" },
+        "fulfillment": { "type": "string", "enum": ["delivery", "pickup"] },
+        "totalPrice": { "type": "number" },
+        "priceCurrency": { "type": "string" },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": { "menuItemId": { "type": "string" }, "name": { "type": "string" }, "quantity": { "type": "integer" } },
+            "required": ["name"]
+          }
+        }
+      },
+      "required": ["orderId", "orderDate", "orderStatus", "restaurantName", "items"]
+    }
+  },
+  "tools": [
+    {
+      "name": "search_restaurants",
+      "title": "Search restaurants",
+      "description": "Find restaurants by name, cuisine or dish near a location. With date, time and partySize each result lists bookable table slots (slotId) for reserve_table; with a dish query and fulfillment delivery/pickup it lists matchingItems (menuItemId) for add_to_cart.",
+      "schemaOrg": { "action": "SearchAction", "object": "Restaurant" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Restaurant name, cuisine or dish, e.g. 'pad thai'." },
+          "location": { "type": "string", "description": "Address, neighborhood, city or 'near me'. Defaults to the saved delivery address." },
+          "fulfillment": { "type": "string", "enum": ["dine_in", "delivery", "pickup"] },
+          "date": { "type": "string", "format": "date" },
+          "time": { "type": "string", "description": "Preferred local time, HH:MM (24h)." },
+          "partySize": { "type": "integer", "minimum": 1, "maximum": 20 },
+          "servesCuisine": { "type": "string" },
+          "priceRange": { "type": "string", "enum": ["$", "$$", "$$$", "$$$$"] },
+          "minRating": { "type": "number", "minimum": 0, "maximum": 5 },
+          "openNow": { "type": "boolean" },
+          "sort": { "type": "string", "enum": ["relevance", "rating", "distance", "delivery_time"], "default": "relevance" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 },
+          "cursor": { "type": "string" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/entities/RestaurantSummary" } },
+          "nextCursor": { "type": "string" }
+        },
+        "required": ["items"]
+      },
+      "examples": [
+        {
+          "input": { "query": "italian", "location": "Mission, San Francisco", "date": "2026-10-02", "time": "19:30", "partySize": 4 },
+          "output": {
+            "items": [
+              { "restaurantId": "rest_205", "name": "Flour + Water", "servesCuisine": ["Italian"], "priceRange": "$$$", "ratingValue": 4.6, "reviewCount": 3120, "addressLocality": "Mission", "acceptsReservations": true, "availableSlots": [{ "slotId": "slot_205_1915", "startTime": "2026-10-02T19:15:00-07:00", "seatingType": "Dining room" }, { "slotId": "slot_205_1945", "startTime": "2026-10-02T19:45:00-07:00", "seatingType": "Dining room" }], "url": "https://example.com/r/rest_205" }
+            ],
+            "nextCursor": "c2"
+          }
+        },
+        {
+          "input": { "query": "pad thai", "fulfillment": "delivery" },
+          "output": {
+            "items": [
+              { "restaurantId": "rest_88", "name": "Kin Khao", "servesCuisine": ["Thai"], "priceRange": "$$", "ratingValue": 4.5, "reviewCount": 1840, "openNow": true, "deliveryFee": 2.99, "deliveryMinutes": 35, "matchingItems": [{ "menuItemId": "mi_88_12", "name": "Pad Thai", "price": 16.5, "priceCurrency": "USD", "options": { "Protein": ["Chicken", "Tofu", "Shrimp"], "Spice level": ["Mild", "Medium", "Hot"] }, "requiredOptions": ["Protein"] }] }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "get_restaurant",
+      "title": "Get restaurant details and menu",
+      "description": "Full details for one restaurant: menu sections with menuItemId, prices and options, opening hours, address and recent reviews. Use to browse a menu or answer questions search results don't cover; request only the sections you need.",
+      "schemaOrg": { "action": null, "object": "Restaurant" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "restaurantId": { "type": "string" },
+          "include": {
+            "type": "array",
+            "description": "Sections to return (default all).",
+            "items": { "type": "string", "enum": ["menu", "hours", "reviews", "policies"] }
+          }
+        },
+        "required": ["restaurantId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "restaurant": { "$ref": "#/entities/RestaurantSummary" },
+          "address": { "$ref": "common#/entities/PostalAddress" },
+          "telephone": { "type": "string" },
+          "openingHours": { "type": "array", "items": { "type": "string" }, "description": "Schema.org openingHours, e.g. 'Mo-Fr 11:00-22:00'." },
+          "menu": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": { "name": { "type": "string", "description": "Menu section." }, "items": { "type": "array", "items": { "$ref": "#/entities/MenuItem" } } }
+            }
+          },
+          "policies": { "type": "string", "description": "Dress code, cancellation / no-show fee, corkage." },
+          "reviews": {
+            "type": "array",
+            "items": { "type": "object", "properties": { "ratingValue": { "type": "number" }, "reviewBody": { "type": "string" }, "datePublished": { "type": "string", "format": "date" } } }
+          }
+        },
+        "required": ["restaurant"]
+      },
+      "examples": [
+        {
+          "input": { "restaurantId": "rest_88", "include": ["menu", "hours"] },
+          "output": {
+            "restaurant": { "restaurantId": "rest_88", "name": "Kin Khao", "servesCuisine": ["Thai"], "priceRange": "$$", "ratingValue": 4.5 },
+            "openingHours": ["Mo-Su 11:30-21:30"],
+            "menu": [{ "name": "Noodles", "items": [{ "menuItemId": "mi_88_12", "name": "Pad Thai", "price": 16.5, "priceCurrency": "USD", "options": { "Protein": ["Chicken", "Tofu", "Shrimp"] }, "requiredOptions": ["Protein"] }, { "menuItemId": "mi_88_14", "name": "Khao Soi", "price": 18, "priceCurrency": "USD" }] }]
+          }
+        }
+      ]
+    },
+    {
+      "name": "reserve_table",
+      "title": "Reserve a table",
+      "description": "Book a table using a slotId from search_restaurants, under the signed-in user's name and phone. Only call when the user asked to book; the browser confirms first. Manage it afterwards with list_reservations / cancel_reservation.",
+      "schemaOrg": { "action": "ReserveAction", "object": "FoodEstablishmentReservation" },
+      "nounRationale": "naming.md: a table booking is 'table' (reserve_table), typed as FoodEstablishmentReservation.",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "slotId": { "type": "string" },
+          "partySize": { "type": "integer", "minimum": 1, "maximum": 20, "description": "Must match the size the slot was searched for." },
+          "specialRequests": { "type": "string", "description": "Allergies, high chair, occasion notes." },
+          "seatingType": { "type": "string" }
+        },
+        "required": ["slotId", "partySize"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "reservationId": { "type": "string" },
+          "reservationStatus": { "type": "string", "enum": ["ReservationConfirmed", "ReservationPending"] },
+          "restaurantName": { "type": "string" },
+          "startTime": { "type": "string", "format": "date-time" },
+          "partySize": { "type": "integer" },
+          "cancellationPolicy": { "type": "string" }
+        },
+        "required": ["reservationId", "reservationStatus", "startTime"]
+      },
+      "examples": [
+        {
+          "input": { "slotId": "slot_205_1945", "partySize": 4 },
+          "output": { "reservationId": "r_9001", "reservationStatus": "ReservationConfirmed", "restaurantName": "Flour + Water", "startTime": "2026-10-02T19:45:00-07:00", "partySize": 4, "cancellationPolicy": "Cancel by 5pm day-of to avoid a $25/person fee." }
+        }
+      ]
+    },
+    {
+      "name": "add_to_cart",
+      "title": "Add dish to cart",
+      "description": "Add a menu item to the delivery/pickup cart with options chosen inline. Ask the user if a requiredOptions group is unknown. A cart holds one restaurant; set startNewCart to replace a cart from another restaurant. Then call begin_checkout.",
+      "schemaOrg": { "action": "AddAction", "object": "Cart" },
+      "effects": ["cart:nonEmpty"],
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "menuItemId": { "type": "string" },
+          "options": { "type": "object", "description": "Choice per option group, e.g. {\"Protein\":\"Tofu\"}.", "additionalProperties": { "type": "string" } },
+          "quantity": { "type": "integer", "minimum": 1, "default": 1 },
+          "specialInstructions": { "type": "string" },
+          "startNewCart": { "type": "boolean", "default": false }
+        },
+        "required": ["menuItemId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "cart": { "$ref": "#/entities/CartSummary" } },
+        "required": ["cart"]
+      },
+      "examples": [
+        {
+          "input": { "menuItemId": "mi_88_12", "options": { "Protein": "Tofu" }, "quantity": 2 },
+          "output": { "cart": { "restaurantId": "rest_88", "restaurantName": "Kin Khao", "itemCount": 2, "subtotal": 33, "priceCurrency": "USD", "items": [{ "lineItemId": "li_1", "menuItemId": "mi_88_12", "name": "Pad Thai", "options": { "Protein": "Tofu" }, "quantity": 2, "price": 16.5 }] } }
+        }
+      ]
+    },
+    {
+      "name": "add_order_to_cart",
+      "title": "Reorder",
+      "description": "Reorder: copy every item from a past order (orderId from list_orders) into a fresh cart, replacing the current one. Returns the cart and any items no longer available. Then call begin_checkout.",
+      "schemaOrg": { "action": "AddAction", "object": "Cart" },
+      "effects": ["cart:nonEmpty"],
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": { "orderId": { "type": "string" } },
+        "required": ["orderId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "cart": { "$ref": "#/entities/CartSummary" },
+          "unavailableItems": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["cart"]
+      },
+      "examples": [
+        {
+          "input": { "orderId": "fo_512" },
+          "output": { "cart": { "restaurantId": "rest_31", "restaurantName": "Golden Boy Pizza", "itemCount": 2, "subtotal": 31, "priceCurrency": "USD", "items": [{ "lineItemId": "li_7", "menuItemId": "mi_31_2", "name": "Clam & Garlic Pizza", "quantity": 1, "price": 18 }, { "lineItemId": "li_8", "menuItemId": "mi_31_5", "name": "Pepperoni Pizza", "quantity": 1, "price": 13 }] }, "unavailableItems": [] }
+        }
+      ]
+    },
+    {
+      "name": "list_orders",
+      "title": "List my food orders",
+      "description": "List the user's delivery and pickup orders, newest first, with restaurant, items and status. Use to find a past order to reorder or to answer 'what did I order from X?'. For live courier status use track_order.",
+      "schemaOrg": { "action": null, "object": "Order" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Restaurant or dish name." },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 },
+          "cursor": { "type": "string" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "orders": { "type": "array", "items": { "$ref": "#/entities/FoodOrderSummary" } },
+          "nextCursor": { "type": "string" }
+        },
+        "required": ["orders"]
+      },
+      "examples": [
+        {
+          "input": { "query": "golden boy" },
+          "output": { "orders": [{ "orderId": "fo_512", "orderDate": "2026-09-19T19:02:00-07:00", "orderStatus": "OrderDelivered", "restaurantId": "rest_31", "restaurantName": "Golden Boy Pizza", "fulfillment": "delivery", "totalPrice": 38.4, "priceCurrency": "USD", "items": [{ "menuItemId": "mi_31_2", "name": "Clam & Garlic Pizza", "quantity": 1 }, { "menuItemId": "mi_31_5", "name": "Pepperoni Pizza", "quantity": 1 }] }] }
+        }
+      ]
+    },
+    {
+      "name": "track_order",
+      "title": "Track food order",
+      "description": "Live status of a delivery or pickup order: preparation stage, courier and estimated arrival or ready time. Omit orderId to track the user's current active order.",
+      "schemaOrg": { "action": "TrackAction", "object": "Order" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": { "orderId": { "type": "string" } }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": { "type": "string" },
+          "restaurantName": { "type": "string" },
+          "orderStatus": { "type": "string", "enum": ["OrderProcessing", "OrderInTransit", "OrderPickupAvailable", "OrderDelivered", "OrderCancelled", "OrderProblem"] },
+          "statusDetail": { "type": "string", "description": "e.g. 'Courier is heading to the restaurant'." },
+          "estimatedArrival": { "type": "string", "format": "date-time", "description": "Delivery ETA, or ready time for pickup." },
+          "courier": { "type": "object", "properties": { "name": { "type": "string" }, "vehicle": { "type": "string" } } },
+          "trackingUrl": { "type": "string", "format": "uri" }
+        },
+        "required": ["orderId", "orderStatus"]
+      },
+      "examples": [
+        {
+          "input": {},
+          "output": { "orderId": "fo_530", "restaurantName": "Kin Khao", "orderStatus": "OrderInTransit", "statusDetail": "Courier picked up your order", "estimatedArrival": "2026-09-30T19:42:00-07:00", "courier": { "name": "Marco", "vehicle": "Bike" }, "trackingUrl": "https://example.com/orders/fo_530" }
+        }
+      ]
+    },
+    {
+      "$ref": "commerce#begin_checkout",
+      "title": "Begin food checkout",
+      "description": "Start checkout for the food cart and open the checkout page so the user can review address, tip and payment. Use deliveryMethod 'pickup' for pickup orders. Returns totals, delivery estimate and checkoutId. Does not charge the user."
+    },
+    {
+      "$ref": "commerce#place_order",
+      "title": "Place food order",
+      "description": "Place the food order from a started checkout using the user's saved payment and address. Only call when the user explicitly asked to order; the browser will ask the user to confirm."
+    },
+    {
+      "$ref": "common#list_reservations",
+      "description": "List the user's table reservations (reservationType FoodEstablishmentReservation), soonest first, with status, time and whether they can still be cancelled."
+    },
+    { "$ref": "common#cancel_reservation" }
+  ],
+  "cujs": [
+    {
+      "id": "reserve-table",
+      "title": "Find and book a table",
+      "description": "Search with date/time/partySize returns slotIds, so no separate availability check is needed.",
+      "prevalence": "high",
+      "userProvides": ["query", "location", "date", "time", "partySize"],
+      "path": [
+        { "tool": "search_restaurants", "args": { "query": "$user.query", "location": "$user.location", "date": "$user.date", "time": "$user.time", "partySize": "$user.partySize" } },
+        { "tool": "reserve_table", "args": { "slotId": "$steps.0.items.0.availableSlots.0.slotId", "partySize": "$user.partySize" } }
+      ]
+    },
+    {
+      "id": "order-dish-delivery",
+      "title": "Order a dish for delivery (to checkout)",
+      "description": "Dish queries return matchingItems with menuItemId and options, so the menu fetch is skipped.",
+      "prevalence": "high",
+      "userProvides": ["query", "options"],
+      "goal": { "tool": "begin_checkout" },
+      "path": [
+        { "tool": "search_restaurants", "args": { "query": "$user.query", "fulfillment": "delivery" } },
+        { "tool": "add_to_cart", "args": { "menuItemId": "$steps.0.items.0.matchingItems.0.menuItemId", "options": "$user.options" } },
+        { "tool": "begin_checkout" }
+      ]
+    },
+    {
+      "id": "browse-menu",
+      "title": "Browse a restaurant's menu, hours or reviews",
+      "prevalence": "high",
+      "userProvides": ["query"],
+      "goal": { "tool": "get_restaurant" },
+      "path": [
+        { "tool": "search_restaurants", "args": { "query": "$user.query" } },
+        { "tool": "get_restaurant", "args": { "restaurantId": "$steps.0.items.0.restaurantId" } }
+      ]
+    },
+    {
+      "id": "reorder-past-order",
+      "title": "Reorder a previous order and place it",
+      "prevalence": "medium",
+      "userProvides": ["query"],
+      "goal": { "tool": "place_order" },
+      "path": [
+        { "tool": "list_orders", "args": { "query": "$user.query" } },
+        { "tool": "add_order_to_cart", "args": { "orderId": "$steps.0.orders.0.orderId" } },
+        { "tool": "begin_checkout" },
+        { "tool": "place_order", "args": { "checkoutId": "$steps.2.checkoutId" } }
+      ]
+    },
+    {
+      "id": "track-delivery",
+      "title": "Where is my food?",
+      "description": "track_order defaults to the active order, so one call answers it.",
+      "prevalence": "high",
+      "userProvides": [],
+      "path": [{ "tool": "track_order" }]
+    },
+    {
+      "id": "cancel-table-reservation",
+      "title": "Cancel a table reservation",
+      "prevalence": "medium",
+      "userProvides": ["query"],
+      "path": [
+        { "tool": "list_reservations", "args": { "reservationType": "FoodEstablishmentReservation", "query": "$user.query" } },
+        { "tool": "cancel_reservation", "args": { "reservationId": "$steps.0.reservations.0.reservationId" } }
+      ]
+    }
+  ]
+}

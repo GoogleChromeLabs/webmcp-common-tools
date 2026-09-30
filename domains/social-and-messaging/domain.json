@@ -1,0 +1,546 @@
+{
+  "$schema": "../../schema/domain.schema.json",
+  "id": "social-and-messaging",
+  "name": "Social & Messaging",
+  "summary": "Social networks, communities and messengers: read feeds and threads, find and follow people, publish posts, reply, like, report, and send direct messages. Anywhere a person is targeted, personId also accepts an @handle, so 'DM @sam' or 'follow @nasa' is one call; list_conversations returns recent messages inline, so reading a chat needs no second call.",
+  "exampleOrigins": ["facebook.com", "instagram.com", "x.com", "reddit.com", "tiktok.com", "linkedin.com", "whatsapp.com", "discord.com"],
+  "schemaOrgTypes": ["SocialMediaPosting", "Comment", "Person", "Message", "Conversation", "Notification"],
+  "vocabularyExtensions": [
+    { "term": "Notification", "kind": "type", "rationale": "Schema.org has no type for an activity notification (mention, reply, like, follow) delivered to a user." }
+  ],
+  "entities": {
+    "PersonRef": {
+      "type": "object",
+      "properties": {
+        "personId": { "type": "string" },
+        "name": { "type": "string" },
+        "handle": { "type": "string", "description": "e.g. @jlee." }
+      },
+      "required": ["personId", "name"]
+    },
+    "PostSummary": {
+      "type": "object",
+      "description": "A post with author and engagement; postId feeds get_post, reply_to_post, like_post and report_post.",
+      "properties": {
+        "postId": { "type": "string" },
+        "author": { "$ref": "#/entities/PersonRef" },
+        "communityId": { "type": "string", "description": "Group/community/subreddit, if any." },
+        "headline": { "type": "string", "description": "Title (communities that use titles)." },
+        "text": { "type": "string" },
+        "datePublished": { "type": "string", "format": "date-time" },
+        "likeCount": { "type": "integer" },
+        "commentCount": { "type": "integer" },
+        "isLiked": { "type": "boolean" },
+        "url": { "type": "string", "format": "uri" }
+      },
+      "required": ["postId", "author", "datePublished"]
+    }
+  },
+  "tools": [
+    {
+      "name": "get_feed",
+      "title": "Get feed",
+      "description": "Posts from the user's home feed, or from one person's profile (personId or @handle) or one community. Each post has postId for reply_to_post / like_post and the author's personId.",
+      "schemaOrg": { "action": null, "object": "SocialMediaPosting" },
+      "nounRationale": "'Feed' (timeline) is the universal UI term for a ranked list of SocialMediaPostings.",
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "feed": { "type": "string", "enum": ["home", "following", "popular"], "default": "home" },
+          "personId": { "type": "string", "description": "Person id or @handle: show that profile's posts." },
+          "communityId": { "type": "string", "description": "Community id or name, e.g. r/running." },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 },
+          "cursor": { "type": "string" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "posts": { "type": "array", "items": { "$ref": "#/entities/PostSummary" } },
+          "nextCursor": { "type": "string" }
+        },
+        "required": ["posts"]
+      },
+      "examples": [
+        {
+          "input": {},
+          "output": {
+            "posts": [
+              { "postId": "pst_101", "author": { "personId": "u_jlee", "name": "Jamie Lee", "handle": "@jlee" }, "text": "New trail PR this morning 🏔️", "datePublished": "2026-09-30T07:45:00-07:00", "likeCount": 48, "commentCount": 6, "isLiked": false, "url": "https://example.com/p/pst_101" }
+            ],
+            "nextCursor": "c2"
+          }
+        }
+      ]
+    },
+    {
+      "name": "search_posts",
+      "title": "Search posts",
+      "description": "Search public posts and discussions by keywords, optionally within a community or by one author. Returns postId, text and engagement; call get_post to read the replies.",
+      "schemaOrg": { "action": "SearchAction", "object": "SocialMediaPosting" },
+      "nounRationale": "'posts' is the plural of SocialMediaPosting (naming guide).",
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Keywords, hashtag or phrase." },
+          "communityId": { "type": "string", "description": "Community id or name, e.g. r/running." },
+          "personId": { "type": "string", "description": "Only posts by this person (id or @handle)." },
+          "sort": { "type": "string", "enum": ["relevance", "newest", "top"], "default": "relevance" },
+          "since": { "type": "string", "format": "date" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 },
+          "cursor": { "type": "string" }
+        },
+        "required": ["query"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "posts": { "type": "array", "items": { "$ref": "#/entities/PostSummary" } },
+          "nextCursor": { "type": "string" }
+        },
+        "required": ["posts"]
+      },
+      "examples": [
+        {
+          "input": { "query": "marathon taper tips", "communityId": "r/running" },
+          "output": {
+            "posts": [
+              { "postId": "pst_taper", "author": { "personId": "u_miler", "name": "miler42", "handle": "@miler42" }, "communityId": "r/running", "headline": "How do you taper for your first marathon?", "text": "Race is in 3 weeks, how much should I cut mileage?", "datePublished": "2026-09-21T18:02:00Z", "likeCount": 312, "commentCount": 87, "url": "https://example.com/r/running/pst_taper" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "get_post",
+      "title": "Get post with comments",
+      "description": "One post with its top comments (thread). Use to read or summarize a discussion; each comment has a commentId for reply_to_post or like_post.",
+      "schemaOrg": { "action": null, "object": "SocialMediaPosting" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "postId": { "type": "string" },
+          "commentSort": { "type": "string", "enum": ["top", "newest"], "default": "top" },
+          "commentLimit": { "type": "integer", "minimum": 0, "maximum": 50, "default": 10 }
+        },
+        "required": ["postId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "post": { "$ref": "#/entities/PostSummary" },
+          "comments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "commentId": { "type": "string" },
+                "author": { "$ref": "#/entities/PersonRef" },
+                "text": { "type": "string" },
+                "datePublished": { "type": "string", "format": "date-time" },
+                "likeCount": { "type": "integer" }
+              },
+              "required": ["commentId", "author", "text"]
+            }
+          }
+        },
+        "required": ["post", "comments"]
+      },
+      "examples": [
+        {
+          "input": { "postId": "pst_taper" },
+          "output": {
+            "post": { "postId": "pst_taper", "author": { "personId": "u_miler", "name": "miler42" }, "headline": "How do you taper for your first marathon?", "datePublished": "2026-09-21T18:02:00Z" },
+            "comments": [{ "commentId": "cm_1", "author": { "personId": "u_coach", "name": "coach_dee" }, "text": "Cut volume ~20% per week, keep some intensity.", "datePublished": "2026-09-21T19:10:00Z", "likeCount": 140 }]
+          }
+        }
+      ]
+    },
+    {
+      "name": "search_people",
+      "title": "Search people",
+      "description": "Find people, pages or accounts by name or handle. Returns personId, handle, follower count and whether the user already follows them, for follow_person or send_message. Not needed when the user gives an @handle.",
+      "schemaOrg": { "action": "SearchAction", "object": "Person" },
+      "nounRationale": "'people' is the plural of Person.",
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Name, handle, company or school." },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 }
+        },
+        "required": ["query"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "personId": { "type": "string" },
+                "name": { "type": "string" },
+                "handle": { "type": "string" },
+                "bio": { "type": "string" },
+                "followerCount": { "type": "integer" },
+                "isVerified": { "type": "boolean" },
+                "isFollowing": { "type": "boolean" }
+              },
+              "required": ["personId", "name"]
+            }
+          }
+        },
+        "required": ["people"]
+      },
+      "examples": [
+        {
+          "input": { "query": "neil degrasse tyson" },
+          "output": { "people": [{ "personId": "u_ndt", "name": "Neil deGrasse Tyson", "handle": "@neiltyson", "bio": "Astrophysicist.", "followerCount": 14000000, "isVerified": true, "isFollowing": false }] }
+        }
+      ]
+    },
+    {
+      "name": "follow_person",
+      "title": "Follow person",
+      "description": "Follow (or send a connection/follow request to) a person or account. personId also accepts an @handle, so no search is needed when the user names a handle.",
+      "schemaOrg": { "action": "FollowAction", "object": "Person" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": { "personId": { "type": "string", "description": "Person id or @handle." } },
+        "required": ["personId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "personId": { "type": "string" },
+          "name": { "type": "string" },
+          "followStatus": { "type": "string", "enum": ["following", "requested"] }
+        },
+        "required": ["personId", "followStatus"]
+      },
+      "examples": [{ "input": { "personId": "u_ndt" }, "output": { "personId": "u_ndt", "name": "Neil deGrasse Tyson", "followStatus": "following" } }]
+    },
+    {
+      "name": "write_post",
+      "title": "Publish post",
+      "description": "Publish a new post under the user's name to their profile/feed or a community. Only call with text the user wrote or explicitly approved; if they asked for a draft, show it instead.",
+      "schemaOrg": { "action": "WriteAction", "object": "SocialMediaPosting" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": { "type": "string", "description": "Post body exactly as approved." },
+          "headline": { "type": "string", "description": "Title, for communities that require one." },
+          "communityId": { "type": "string", "description": "Post into this community/group instead of the profile." },
+          "audience": { "type": "string", "enum": ["public", "followers", "friends", "connections"], "default": "public" }
+        },
+        "required": ["text"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "postId": { "type": "string" },
+          "datePublished": { "type": "string", "format": "date-time" },
+          "url": { "type": "string", "format": "uri" }
+        },
+        "required": ["postId"]
+      },
+      "examples": [{ "input": { "text": "Just finished my first marathon! 🏃" }, "output": { "postId": "pst_new1", "datePublished": "2026-09-30T12:00:00-07:00", "url": "https://example.com/p/pst_new1" } }]
+    },
+    {
+      "name": "reply_to_post",
+      "title": "Reply / comment",
+      "description": "Publicly reply to a post, or to one of its comments via commentId. Publishes under the user's name.",
+      "schemaOrg": { "action": "ReplyAction", "object": "Comment" },
+      "nounRationale": "A reply is a Comment attached to a SocialMediaPosting; 'post' names the target the user acts on.",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "postId": { "type": "string" },
+          "commentId": { "type": "string", "description": "Reply to this comment instead of the post." },
+          "text": { "type": "string", "description": "Reply body exactly as approved." }
+        },
+        "required": ["postId", "text"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "commentId": { "type": "string" },
+          "url": { "type": "string", "format": "uri" }
+        },
+        "required": ["commentId"]
+      },
+      "examples": [{ "input": { "postId": "pst_101", "text": "Congrats! 🎉" }, "output": { "commentId": "cm_900", "url": "https://example.com/p/pst_101#cm_900" } }]
+    },
+    {
+      "name": "like_post",
+      "title": "Like / upvote",
+      "description": "Like, heart or upvote a post (or one of its comments via commentId). Set liked false to undo.",
+      "schemaOrg": { "action": "LikeAction", "object": "SocialMediaPosting" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "postId": { "type": "string" },
+          "commentId": { "type": "string" },
+          "liked": { "type": "boolean", "default": true }
+        },
+        "required": ["postId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "postId": { "type": "string" }, "isLiked": { "type": "boolean" }, "likeCount": { "type": "integer" } },
+        "required": ["postId", "isLiked"]
+      },
+      "examples": [{ "input": { "postId": "pst_101" }, "output": { "postId": "pst_101", "isLiked": true, "likeCount": 49 } }]
+    },
+    {
+      "name": "send_message",
+      "title": "Send direct message",
+      "description": "Send a private message. Use conversationId to reply in an existing chat or group (from list_conversations), or personId / @handle to message someone directly (a chat is created if needed). Only send text the user wrote or approved.",
+      "schemaOrg": { "action": "SendAction", "object": "Message" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "conversationId": { "type": "string" },
+          "personId": { "type": "string", "description": "Recipient id or @handle (when no conversationId)." },
+          "text": { "type": "string", "description": "Message body exactly as approved." }
+        },
+        "required": ["text"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "messageId": { "type": "string" },
+          "conversationId": { "type": "string" },
+          "dateSent": { "type": "string", "format": "date-time" }
+        },
+        "required": ["messageId", "conversationId"]
+      },
+      "examples": [{ "input": { "personId": "@jlee", "text": "Running 10 min late, save me a seat!" }, "output": { "messageId": "msg_77", "conversationId": "conv_jlee", "dateSent": "2026-09-30T12:01:00-07:00" } }]
+    },
+    {
+      "name": "list_conversations",
+      "title": "List my conversations",
+      "description": "The user's chats and groups, most recent first, each with unread count and its latest messages inline (raise messageLimit to read a whole chat). Filter by person/group name or unreadOnly. Provides conversationId for send_message.",
+      "schemaOrg": { "action": null, "object": "Conversation" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Person or group name." },
+          "unreadOnly": { "type": "boolean", "default": false },
+          "messageLimit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 3, "description": "Recent messages to include per conversation." },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 },
+          "cursor": { "type": "string" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "conversations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "conversationId": { "type": "string" },
+                "name": { "type": "string" },
+                "participants": { "type": "array", "items": { "$ref": "#/entities/PersonRef" } },
+                "unreadCount": { "type": "integer" },
+                "messages": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "messageId": { "type": "string" },
+                      "sender": { "type": "string" },
+                      "fromMe": { "type": "boolean" },
+                      "text": { "type": "string" },
+                      "dateSent": { "type": "string", "format": "date-time" }
+                    },
+                    "required": ["messageId", "text", "dateSent"]
+                  }
+                }
+              },
+              "required": ["conversationId", "name", "unreadCount"]
+            }
+          },
+          "nextCursor": { "type": "string" }
+        },
+        "required": ["conversations"]
+      },
+      "examples": [
+        {
+          "input": { "unreadOnly": true },
+          "output": {
+            "conversations": [
+              { "conversationId": "conv_maria", "name": "Maria Gomez", "participants": [{ "personId": "u_maria", "name": "Maria Gomez", "handle": "@mariag" }], "unreadCount": 2, "messages": [{ "messageId": "msg_50", "sender": "Maria Gomez", "fromMe": false, "text": "Are we still on for dinner?", "dateSent": "2026-09-30T10:12:00-07:00" }, { "messageId": "msg_51", "sender": "Maria Gomez", "fromMe": false, "text": "I can do 7 or 8.", "dateSent": "2026-09-30T10:13:00-07:00" }] }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "list_notifications",
+      "title": "List my notifications",
+      "description": "The user's recent notifications (mentions, replies, likes, follows), newest first. Mention/reply items carry postId so the agent can reply_to_post directly.",
+      "schemaOrg": { "action": null, "object": "Notification" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "type": { "type": "string", "enum": ["mention", "reply", "like", "follow"] },
+          "unreadOnly": { "type": "boolean", "default": false },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "notifications": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": { "type": "string", "enum": ["mention", "reply", "like", "follow"] },
+                "actor": { "$ref": "#/entities/PersonRef" },
+                "postId": { "type": "string" },
+                "text": { "type": "string", "description": "Snippet of the mention/reply." },
+                "dateCreated": { "type": "string", "format": "date-time" },
+                "isRead": { "type": "boolean" }
+              },
+              "required": ["type", "actor", "dateCreated"]
+            }
+          }
+        },
+        "required": ["notifications"]
+      },
+      "examples": [
+        {
+          "input": { "type": "mention" },
+          "output": { "notifications": [{ "type": "mention", "actor": { "personId": "u_kay", "name": "Kay Ortiz", "handle": "@kayo" }, "postId": "pst_220", "text": "@you your taper guide saved my race!", "dateCreated": "2026-09-30T09:30:00-07:00", "isRead": false }] }
+        }
+      ]
+    },
+    {
+      "name": "report_post",
+      "title": "Report post",
+      "description": "Report a post (or comment) to the site's moderators for spam, harassment or other policy violations. Only when the user explicitly asks to report.",
+      "schemaOrg": { "action": null, "object": "SocialMediaPosting" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "postId": { "type": "string" },
+          "commentId": { "type": "string" },
+          "reason": { "type": "string", "enum": ["spam", "harassment", "hate", "violence", "misinformation", "nudity", "self_harm", "impersonation", "scam", "other"] },
+          "details": { "type": "string" }
+        },
+        "required": ["postId", "reason"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "reportId": { "type": "string" },
+          "reportStatus": { "type": "string", "enum": ["received", "content_removed"] }
+        },
+        "required": ["reportId", "reportStatus"]
+      },
+      "examples": [{ "input": { "postId": "pst_spam9", "reason": "spam" }, "output": { "reportId": "rep_31", "reportStatus": "received" } }]
+    }
+  ],
+  "cujs": [
+    {
+      "id": "catch-up-feed",
+      "title": "Catch up on my feed",
+      "prevalence": "high",
+      "userProvides": [],
+      "path": [{ "tool": "get_feed" }]
+    },
+    {
+      "id": "publish-post",
+      "title": "Post an update",
+      "prevalence": "high",
+      "userProvides": ["text"],
+      "path": [{ "tool": "write_post", "args": { "text": "$user.text" } }]
+    },
+    {
+      "id": "message-person",
+      "title": "Send someone a direct message by handle",
+      "description": "personId accepts an @handle, so no lookup call is needed.",
+      "prevalence": "high",
+      "userProvides": ["personId", "text"],
+      "path": [{ "tool": "send_message", "args": { "personId": "$user.personId", "text": "$user.text" } }]
+    },
+    {
+      "id": "read-messages",
+      "title": "Read my unread messages",
+      "description": "Recent messages are inlined in list_conversations.",
+      "prevalence": "high",
+      "userProvides": [],
+      "path": [{ "tool": "list_conversations", "args": { "unreadOnly": true } }]
+    },
+    {
+      "id": "follow-person",
+      "title": "Find and follow someone by name",
+      "prevalence": "medium",
+      "userProvides": ["query"],
+      "path": [
+        { "tool": "search_people", "args": { "query": "$user.query" } },
+        { "tool": "follow_person", "args": { "personId": "$steps.0.people.0.personId" } }
+      ]
+    },
+    {
+      "id": "read-thread",
+      "title": "Find a discussion and read what people say",
+      "prevalence": "medium",
+      "userProvides": ["query"],
+      "path": [
+        { "tool": "search_posts", "args": { "query": "$user.query" } },
+        { "tool": "get_post", "args": { "postId": "$steps.0.posts.0.postId" } }
+      ]
+    },
+    {
+      "id": "like-latest-post",
+      "title": "Like someone's latest post",
+      "prevalence": "medium",
+      "userProvides": ["personId"],
+      "path": [
+        { "tool": "get_feed", "args": { "personId": "$user.personId" } },
+        { "tool": "like_post", "args": { "postId": "$steps.0.posts.0.postId" } }
+      ]
+    },
+    {
+      "id": "reply-to-mention",
+      "title": "Reply to someone who mentioned me",
+      "prevalence": "medium",
+      "userProvides": ["text"],
+      "path": [
+        { "tool": "list_notifications", "args": { "type": "mention" } },
+        { "tool": "reply_to_post", "args": { "postId": "$steps.0.notifications.0.postId", "text": "$user.text" } }
+      ]
+    },
+    {
+      "id": "report-post",
+      "title": "Report the post I'm looking at",
+      "prevalence": "low",
+      "userProvides": ["postId", "reason"],
+      "path": [{ "tool": "report_post", "args": { "postId": "$user.postId", "reason": "$user.reason" } }]
+    }
+  ]
+}

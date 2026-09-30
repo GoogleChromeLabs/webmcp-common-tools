@@ -1,0 +1,45 @@
+{
+  "name": "webmcp-common-tools",
+  "version": "0.1.0",
+  "description": "Recommended, Schema.org-aligned WebMCP tool definitions, critical user journeys (CUJs) and evals for common business domains on the web.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "domains",
+    "dist",
+    "lib",
+    "runtime",
+    "schema",
+    "skills",
+    "vendor/schemaorg-terms.json"
+  ],
+  "exports": {
+    ".": "./dist/catalog.json",
+    "./catalog.json": "./dist/catalog.json",
+    "./runtime": "./runtime/register.js",
+    "./lib/*": "./lib/*"
+  },
+  "scripts": {
+    "validate": "node scripts/validate.mjs",
+    "analyze": "node scripts/analyze.mjs",
+    "generate": "node scripts/generate.mjs",
+    "eval": "node scripts/eval.mjs",
+    "vendor:schemaorg": "node scripts/vendor-schemaorg.mjs",
+    "refresh:origins": "node scripts/refresh-origins.mjs",
+    "serve": "npm run generate && node scripts/serve.mjs",
+    "test": "node --test \"test/*.test.mjs\"",
+    "check": "node scripts/validate.mjs && node scripts/analyze.mjs --strict && node scripts/generate.mjs --check && node scripts/eval.mjs --adapter golden --quiet && node --test \"test/*.test.mjs\""
+  },
+  "keywords": [
+    "webmcp",
+    "mcp",
+    "model-context-protocol",
+    "agents",
+    "schema.org",
+    "tools",
+    "evals"
+  ]
+}

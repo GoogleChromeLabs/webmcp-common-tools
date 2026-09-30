@@ -1,0 +1,488 @@
+{
+  "$schema": "../../schema/domain.schema.json",
+  "id": "transportation",
+  "name": "Transportation",
+  "summary": "Flights, ride-hailing and rental cars: search and reserve, check in, check flight status, request and track rides, and manage trips via the shared reservation tools. Every search returns priced, bookable options with ids (flightOfferId, rideOptionId, carOfferId), so each booking is two calls.",
+  "exampleOrigins": ["united.com", "delta.com", "expedia.com", "booking.com", "uber.com"],
+  "schemaOrgTypes": ["Flight", "FlightReservation", "Airport", "Offer", "TaxiService", "TaxiReservation", "Car", "RentalCarReservation"],
+  "vocabularyExtensions": [],
+  "entities": {
+    "FlightSegment": {
+      "type": "object",
+      "properties": {
+        "flightNumber": { "type": "string", "description": "Carrier code + number, e.g. UA 1234." },
+        "departureAirport": { "type": "string", "description": "IATA code." },
+        "arrivalAirport": { "type": "string", "description": "IATA code." },
+        "departureTime": { "type": "string", "format": "date-time" },
+        "arrivalTime": { "type": "string", "format": "date-time" }
+      },
+      "required": ["flightNumber", "departureAirport", "arrivalAirport", "departureTime", "arrivalTime"]
+    },
+    "FlightOffer": {
+      "type": "object",
+      "description": "A bookable fare for the whole trip (outbound + return if requested) with all-in price and fare conditions.",
+      "properties": {
+        "flightOfferId": { "type": "string" },
+        "totalPrice": { "type": "number", "description": "All passengers, incl. taxes and fees." },
+        "priceCurrency": { "type": "string" },
+        "cabinClass": { "type": "string", "enum": ["economy", "premium_economy", "business", "first"] },
+        "fareName": { "type": "string", "description": "e.g. 'Basic Economy', 'Main Cabin'." },
+        "refundable": { "type": "boolean" },
+        "changeable": { "type": "boolean" },
+        "carryOnIncluded": { "type": "boolean" },
+        "checkedBagsIncluded": { "type": "integer" },
+        "itineraries": {
+          "type": "array",
+          "description": "One per direction.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "duration": { "type": "string", "description": "ISO 8601, e.g. PT5H40M." },
+              "stops": { "type": "integer" },
+              "segments": { "type": "array", "items": { "$ref": "#/entities/FlightSegment" } }
+            },
+            "required": ["stops", "segments"]
+          }
+        }
+      },
+      "required": ["flightOfferId", "totalPrice", "priceCurrency", "itineraries"]
+    }
+  },
+  "tools": [
+    {
+      "name": "search_flights",
+      "title": "Search flights",
+      "description": "Search flight offers for a route and date (add returnDate for round trips). Each offer carries flightOfferId, all-in totalPrice, segments with times, and fare conditions (refundable, changeable, bags), so reserve_flight can be called directly.",
+      "schemaOrg": { "action": "SearchAction", "object": "Flight" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "departureAirport": { "type": "string", "description": "IATA airport/city code or city name." },
+          "arrivalAirport": { "type": "string", "description": "IATA airport/city code or city name." },
+          "departureDate": { "type": "string", "format": "date", "description": "Outbound date." },
+          "returnDate": { "type": "string", "format": "date", "description": "Omit for one-way." },
+          "numAdults": { "type": "integer", "minimum": 1, "default": 1 },
+          "numChildren": { "type": "integer", "minimum": 0, "default": 0 },
+          "cabinClass": { "type": "string", "enum": ["economy", "premium_economy", "business", "first"], "default": "economy" },
+          "maxStops": { "type": "integer", "minimum": 0 },
+          "maxPrice": { "type": "number" },
+          "sort": { "type": "string", "enum": ["best", "price_asc", "duration", "departure_time"], "default": "best" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 }
+        },
+        "required": ["departureAirport", "arrivalAirport", "departureDate"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "offers": { "type": "array", "items": { "$ref": "#/entities/FlightOffer" } } },
+        "required": ["offers"]
+      },
+      "examples": [
+        {
+          "input": { "departureAirport": "SFO", "arrivalAirport": "JFK", "departureDate": "2026-10-12", "maxStops": 0, "sort": "price_asc" },
+          "output": {
+            "offers": [
+              { "flightOfferId": "fo_1", "totalPrice": 189, "priceCurrency": "USD", "cabinClass": "economy", "fareName": "Basic Economy", "refundable": false, "changeable": false, "carryOnIncluded": false, "checkedBagsIncluded": 0, "itineraries": [{ "duration": "PT5H35M", "stops": 0, "segments": [{ "flightNumber": "UA 1234", "departureAirport": "SFO", "arrivalAirport": "JFK", "departureTime": "2026-10-12T07:00:00-07:00", "arrivalTime": "2026-10-12T15:35:00-04:00" }] }] },
+              { "flightOfferId": "fo_2", "totalPrice": 249, "priceCurrency": "USD", "cabinClass": "economy", "fareName": "Main Cabin", "refundable": false, "changeable": true, "carryOnIncluded": true, "checkedBagsIncluded": 0, "itineraries": [{ "duration": "PT5H35M", "stops": 0, "segments": [{ "flightNumber": "UA 1234", "departureAirport": "SFO", "arrivalAirport": "JFK", "departureTime": "2026-10-12T07:00:00-07:00", "arrivalTime": "2026-10-12T15:35:00-04:00" }] }] }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "reserve_flight",
+      "title": "Reserve flight",
+      "description": "Book a flight offer for the signed-in user (and companions saved in their traveler profiles), paying with the saved payment method. Only call when the user explicitly asked to book. Returns the reservation and airline confirmation code.",
+      "schemaOrg": { "action": "ReserveAction", "object": "FlightReservation" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "flightOfferId": { "type": "string" },
+          "passengerNames": { "type": "array", "items": { "type": "string" }, "description": "Names of saved traveler profiles to book; omit to book only the account holder. Must match the offer's passenger count." }
+        },
+        "required": ["flightOfferId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "reservation": { "$ref": "common#/entities/ReservationSummary" },
+          "confirmationNumber": { "type": "string", "description": "Airline record locator." }
+        },
+        "required": ["reservation", "confirmationNumber"]
+      },
+      "examples": [
+        {
+          "input": { "flightOfferId": "fo_2" },
+          "output": {
+            "reservation": { "reservationId": "r_fl_88", "reservationType": "FlightReservation", "reservationStatus": "ReservationConfirmed", "name": "UA 1234 SFO → JFK", "startTime": "2026-10-12T07:00:00-07:00", "endTime": "2026-10-12T15:35:00-04:00", "totalPrice": 249, "priceCurrency": "USD", "cancellable": true, "freeCancellationUntil": "2026-10-01T07:00:00-07:00" },
+            "confirmationNumber": "K7XQ2P"
+          }
+        }
+      ]
+    },
+    {
+      "name": "checkin_flight",
+      "title": "Check in for flight",
+      "description": "Check in passengers on a flight reservation (opens ~24h before departure) and return boarding passes. Accepts the travel declarations on the user's behalf, so only call when the user asked to check in.",
+      "schemaOrg": { "action": "CheckInAction", "object": "FlightReservation" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "reservationId": { "type": "string", "description": "Reservation id or confirmation code." },
+          "passengerNames": { "type": "array", "items": { "type": "string" }, "description": "Omit to check in everyone on the reservation." }
+        },
+        "required": ["reservationId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "reservationId": { "type": "string" },
+          "boardingPasses": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "passengerName": { "type": "string" },
+                "flightNumber": { "type": "string" },
+                "seat": { "type": "string" },
+                "boardingGroup": { "type": "string" },
+                "boardingTime": { "type": "string", "format": "date-time" },
+                "departureGate": { "type": "string" },
+                "boardingPassUrl": { "type": "string", "format": "uri" }
+              },
+              "required": ["passengerName", "flightNumber"]
+            }
+          }
+        },
+        "required": ["reservationId", "boardingPasses"]
+      },
+      "examples": [
+        {
+          "input": { "reservationId": "r_fl_88" },
+          "output": { "reservationId": "r_fl_88", "boardingPasses": [{ "passengerName": "Alex Rivera", "flightNumber": "UA 1234", "seat": "23A", "boardingGroup": "3", "boardingTime": "2026-10-12T06:20:00-07:00", "departureGate": "F12", "boardingPassUrl": "https://example.com/bp/r_fl_88/1" }] }
+        }
+      ]
+    },
+    {
+      "name": "get_flight_status",
+      "title": "Get flight status",
+      "description": "Live status of a flight by flight number and date: on time/delayed/cancelled, estimated times, terminals, gates and baggage claim. No sign-in or reservation needed.",
+      "schemaOrg": { "action": null, "object": "Flight" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "flightNumber": { "type": "string", "description": "Carrier code + number, e.g. UA 1234." },
+          "departureDate": { "type": "string", "format": "date", "description": "Defaults to today." }
+        },
+        "required": ["flightNumber"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "flightNumber": { "type": "string" },
+          "flightStatus": { "type": "string", "enum": ["scheduled", "on_time", "delayed", "boarding", "departed", "landed", "cancelled", "diverted"] },
+          "departureAirport": { "type": "string" },
+          "departureTime": { "type": "string", "format": "date-time", "description": "Scheduled." },
+          "estimatedDepartureTime": { "type": "string", "format": "date-time" },
+          "departureTerminal": { "type": "string" },
+          "departureGate": { "type": "string" },
+          "arrivalAirport": { "type": "string" },
+          "arrivalTime": { "type": "string", "format": "date-time", "description": "Scheduled." },
+          "estimatedArrivalTime": { "type": "string", "format": "date-time" },
+          "arrivalTerminal": { "type": "string" },
+          "arrivalGate": { "type": "string" },
+          "baggageClaim": { "type": "string" }
+        },
+        "required": ["flightNumber", "flightStatus", "departureAirport", "arrivalAirport"]
+      },
+      "examples": [
+        {
+          "input": { "flightNumber": "UA 1234", "departureDate": "2026-09-30" },
+          "output": { "flightNumber": "UA 1234", "flightStatus": "delayed", "departureAirport": "SFO", "departureTime": "2026-09-30T07:00:00-07:00", "estimatedDepartureTime": "2026-09-30T07:45:00-07:00", "departureTerminal": "3", "departureGate": "F12", "arrivalAirport": "JFK", "arrivalTime": "2026-09-30T15:35:00-04:00", "estimatedArrivalTime": "2026-09-30T16:15:00-04:00", "arrivalTerminal": "7", "baggageClaim": "4" }
+        }
+      ]
+    },
+    {
+      "name": "get_ride_estimates",
+      "title": "Get ride options and fares",
+      "description": "Price and pickup ETA for each ride option (standard, XL, premium...) between two places, now or at a scheduled pickupTime. Each option has a rideOptionId that request_ride books directly.",
+      "schemaOrg": { "action": null, "object": "Offer" },
+      "nounRationale": "Ride options are Offers of a TaxiService; 'ride' is the universal UI term and 'estimates' reflects upfront/estimated fares.",
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pickupLocation": { "type": "string", "description": "Address, place name or 'current location'." },
+          "dropoffLocation": { "type": "string", "description": "Address, place name or airport code." },
+          "pickupTime": { "type": "string", "format": "date-time", "description": "For a scheduled ride; omit for now." }
+        },
+        "required": ["pickupLocation", "dropoffLocation"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "rideOptionId": { "type": "string" },
+                "name": { "type": "string", "description": "Product name, e.g. UberX, Comfort, XL." },
+                "capacity": { "type": "integer" },
+                "price": { "type": "number", "description": "Upfront fare, or low end when priceIsEstimate." },
+                "priceCurrency": { "type": "string" },
+                "priceIsEstimate": { "type": "boolean" },
+                "pickupEtaMinutes": { "type": "integer" },
+                "dropoffTime": { "type": "string", "format": "date-time", "description": "Estimated arrival." }
+              },
+              "required": ["rideOptionId", "name", "price", "priceCurrency"]
+            }
+          }
+        },
+        "required": ["options"]
+      },
+      "examples": [
+        {
+          "input": { "pickupLocation": "500 Howard St, San Francisco", "dropoffLocation": "SFO" },
+          "output": { "options": [
+            { "rideOptionId": "ro_x", "name": "UberX", "capacity": 4, "price": 38.5, "priceCurrency": "USD", "priceIsEstimate": false, "pickupEtaMinutes": 4, "dropoffTime": "2026-09-30T12:02:00-07:00" },
+            { "rideOptionId": "ro_xl", "name": "UberXL", "capacity": 6, "price": 56.2, "priceCurrency": "USD", "priceIsEstimate": false, "pickupEtaMinutes": 7, "dropoffTime": "2026-09-30T12:05:00-07:00" }
+          ] }
+        }
+      ]
+    },
+    {
+      "name": "request_ride",
+      "title": "Request ride",
+      "description": "Request (or schedule) the ride option chosen from get_ride_estimates, charged to the saved payment method. Only call when the user explicitly asked for a ride. Returns a TaxiReservation; use track_ride to follow it.",
+      "schemaOrg": { "action": "ReserveAction", "object": "TaxiReservation" },
+      "nounRationale": "'ride' is the universal UI term for a TaxiReservation.",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": { "rideOptionId": { "type": "string" } },
+        "required": ["rideOptionId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "reservation": { "$ref": "common#/entities/ReservationSummary" },
+          "pickupEtaMinutes": { "type": "integer" }
+        },
+        "required": ["reservation"]
+      },
+      "examples": [
+        {
+          "input": { "rideOptionId": "ro_x" },
+          "output": { "reservation": { "reservationId": "r_ride_5", "reservationType": "TaxiReservation", "reservationStatus": "ReservationPending", "name": "UberX to SFO", "startTime": "2026-09-30T11:30:00-07:00", "totalPrice": 38.5, "priceCurrency": "USD", "cancellable": true }, "pickupEtaMinutes": 4 }
+        }
+      ]
+    },
+    {
+      "name": "track_ride",
+      "title": "Track ride",
+      "description": "Live status of a ride: driver, vehicle and plate, pickup ETA and estimated drop-off. Omit reservationId to track the user's current ride.",
+      "schemaOrg": { "action": "TrackAction", "object": "TaxiReservation" },
+      "nounRationale": "'ride' is the universal UI term for a TaxiReservation.",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": { "reservationId": { "type": "string", "description": "Defaults to the active ride." } }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "reservationId": { "type": "string" },
+          "rideStatus": { "type": "string", "enum": ["finding_driver", "driver_assigned", "arriving", "arrived", "in_progress", "completed", "cancelled"] },
+          "driverName": { "type": "string" },
+          "vehicle": { "type": "object", "properties": { "model": { "type": "string" }, "color": { "type": "string" }, "licensePlate": { "type": "string" } } },
+          "pickupEtaMinutes": { "type": "integer" },
+          "dropoffTime": { "type": "string", "format": "date-time" }
+        },
+        "required": ["reservationId", "rideStatus"]
+      },
+      "examples": [
+        { "input": {}, "output": { "reservationId": "r_ride_5", "rideStatus": "arriving", "driverName": "Maria", "vehicle": { "model": "Toyota Prius", "color": "Silver", "licensePlate": "8ABC123" }, "pickupEtaMinutes": 2, "dropoffTime": "2026-09-30T12:02:00-07:00" } }
+      ]
+    },
+    {
+      "name": "search_rental_cars",
+      "title": "Search rental cars",
+      "description": "Search rental car offers for a pickup place and time window. Each offer carries carOfferId, vehicle class, all-in totalPrice and cancellation terms, so reserve_rental_car can be called directly.",
+      "schemaOrg": { "action": "SearchAction", "object": "Car" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pickupLocation": { "type": "string", "description": "Airport code, city or address." },
+          "pickupTime": { "type": "string", "format": "date-time", "description": "Local pickup date and time." },
+          "dropoffTime": { "type": "string", "format": "date-time", "description": "Local return date and time." },
+          "dropoffLocation": { "type": "string", "description": "Only for one-way rentals." },
+          "vehicleClass": { "type": "string", "enum": ["economy", "compact", "midsize", "fullsize", "suv", "minivan", "luxury", "convertible"] },
+          "maxPrice": { "type": "number", "description": "Max total price." },
+          "sort": { "type": "string", "enum": ["recommended", "price_asc"], "default": "recommended" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 }
+        },
+        "required": ["pickupLocation", "pickupTime", "dropoffTime"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "offers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "carOfferId": { "type": "string" },
+                "vendor": { "type": "string", "description": "Rental company." },
+                "vehicleClass": { "type": "string" },
+                "model": { "type": "string", "description": "e.g. 'Toyota RAV4 or similar'." },
+                "vehicleSeatingCapacity": { "type": "integer" },
+                "vehicleTransmission": { "type": "string", "enum": ["automatic", "manual"] },
+                "totalPrice": { "type": "number" },
+                "priceCurrency": { "type": "string" },
+                "freeCancellation": { "type": "boolean" },
+                "pickupCounter": { "type": "string", "description": "In-terminal, shuttle, or address." }
+              },
+              "required": ["carOfferId", "vendor", "vehicleClass", "totalPrice", "priceCurrency"]
+            }
+          }
+        },
+        "required": ["offers"]
+      },
+      "examples": [
+        {
+          "input": { "pickupLocation": "DEN", "pickupTime": "2026-10-12T10:00:00-06:00", "dropoffTime": "2026-10-15T10:00:00-06:00", "vehicleClass": "suv" },
+          "output": { "offers": [{ "carOfferId": "co_hz_suv", "vendor": "Hertz", "vehicleClass": "suv", "model": "Toyota RAV4 or similar", "vehicleSeatingCapacity": 5, "vehicleTransmission": "automatic", "totalPrice": 214.6, "priceCurrency": "USD", "freeCancellation": true, "pickupCounter": "Shuttle to off-airport lot" }] }
+        }
+      ]
+    },
+    {
+      "name": "reserve_rental_car",
+      "title": "Reserve rental car",
+      "description": "Reserve a rental car offer from search_rental_cars for the signed-in user. Only call when the user explicitly asked to book. Returns the reservation and confirmation number.",
+      "schemaOrg": { "action": "ReserveAction", "object": "RentalCarReservation" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "carOfferId": { "type": "string" },
+          "driverName": { "type": "string", "description": "Primary driver as on their license; omit for the account holder." }
+        },
+        "required": ["carOfferId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "reservation": { "$ref": "common#/entities/ReservationSummary" },
+          "confirmationNumber": { "type": "string" }
+        },
+        "required": ["reservation"]
+      },
+      "examples": [
+        {
+          "input": { "carOfferId": "co_hz_suv" },
+          "output": { "reservation": { "reservationId": "r_car_31", "reservationType": "RentalCarReservation", "reservationStatus": "ReservationConfirmed", "name": "Hertz Toyota RAV4 or similar, DEN", "startTime": "2026-10-12T10:00:00-06:00", "endTime": "2026-10-15T10:00:00-06:00", "totalPrice": 214.6, "priceCurrency": "USD", "cancellable": true }, "confirmationNumber": "H-99812" }
+        }
+      ]
+    },
+    { "$ref": "common#list_reservations" },
+    { "$ref": "common#get_reservation" },
+    { "$ref": "common#cancel_reservation" }
+  ],
+  "cujs": [
+    {
+      "id": "reserve-flight",
+      "title": "Find and book a flight",
+      "description": "Offers carry price, times and fare conditions, so no detail call is needed before booking.",
+      "prevalence": "high",
+      "userProvides": ["departureAirport", "arrivalAirport", "departureDate"],
+      "goal": { "tool": "reserve_flight" },
+      "path": [
+        { "tool": "search_flights", "args": { "departureAirport": "$user.departureAirport", "arrivalAirport": "$user.arrivalAirport", "departureDate": "$user.departureDate" } },
+        { "tool": "reserve_flight", "args": { "flightOfferId": "$steps.0.offers.0.flightOfferId" } }
+      ]
+    },
+    {
+      "id": "check-flight-status",
+      "title": "Is my flight on time?",
+      "prevalence": "high",
+      "userProvides": ["flightNumber"],
+      "path": [{ "tool": "get_flight_status", "args": { "flightNumber": "$user.flightNumber" } }]
+    },
+    {
+      "id": "checkin-flight",
+      "title": "Check in for an upcoming flight",
+      "prevalence": "high",
+      "userProvides": [],
+      "goal": { "tool": "checkin_flight" },
+      "path": [
+        { "tool": "list_reservations", "args": { "timeframe": "upcoming", "reservationType": "FlightReservation" } },
+        { "tool": "checkin_flight", "args": { "reservationId": "$steps.0.reservations.0.reservationId" } }
+      ]
+    },
+    {
+      "id": "request-ride",
+      "title": "Get a ride somewhere",
+      "prevalence": "high",
+      "userProvides": ["pickupLocation", "dropoffLocation"],
+      "goal": { "tool": "request_ride" },
+      "path": [
+        { "tool": "get_ride_estimates", "args": { "pickupLocation": "$user.pickupLocation", "dropoffLocation": "$user.dropoffLocation" } },
+        { "tool": "request_ride", "args": { "rideOptionId": "$steps.0.options.0.rideOptionId" } }
+      ]
+    },
+    {
+      "id": "get-ride-fare",
+      "title": "How much is a ride?",
+      "prevalence": "medium",
+      "userProvides": ["pickupLocation", "dropoffLocation"],
+      "path": [{ "tool": "get_ride_estimates", "args": { "pickupLocation": "$user.pickupLocation", "dropoffLocation": "$user.dropoffLocation" } }]
+    },
+    {
+      "id": "track-ride",
+      "title": "Where is my driver?",
+      "description": "track_ride defaults to the active ride, so no lookup is needed.",
+      "prevalence": "medium",
+      "userProvides": [],
+      "path": [{ "tool": "track_ride" }]
+    },
+    {
+      "id": "reserve-rental-car",
+      "title": "Rent a car",
+      "prevalence": "medium",
+      "userProvides": ["pickupLocation", "pickupTime", "dropoffTime"],
+      "goal": { "tool": "reserve_rental_car" },
+      "path": [
+        { "tool": "search_rental_cars", "args": { "pickupLocation": "$user.pickupLocation", "pickupTime": "$user.pickupTime", "dropoffTime": "$user.dropoffTime" } },
+        { "tool": "reserve_rental_car", "args": { "carOfferId": "$steps.0.offers.0.carOfferId" } }
+      ]
+    },
+    {
+      "id": "cancel-rental-car",
+      "title": "Cancel a rental car reservation",
+      "prevalence": "medium",
+      "userProvides": [],
+      "goal": { "tool": "cancel_reservation" },
+      "path": [
+        { "tool": "list_reservations", "args": { "timeframe": "upcoming", "reservationType": "RentalCarReservation" } },
+        { "tool": "cancel_reservation", "args": { "reservationId": "$steps.0.reservations.0.reservationId" } }
+      ]
+    },
+    {
+      "id": "view-trip-by-confirmation",
+      "title": "Look up a trip by confirmation code",
+      "prevalence": "medium",
+      "userProvides": ["reservationId"],
+      "path": [{ "tool": "get_reservation", "args": { "reservationId": "$user.reservationId" } }]
+    }
+  ]
+}

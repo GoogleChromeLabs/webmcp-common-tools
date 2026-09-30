@@ -1,0 +1,370 @@
+{
+  "$schema": "../../schema/domain.schema.json",
+  "id": "events-and-ticketing",
+  "name": "Events & Ticketing",
+  "summary": "Concerts, sports, theater and community events: discover events, buy tickets or RSVP, and manage or transfer tickets afterwards. Passing quantity to search_events returns the best all-in ticket offers per event, so buying is two calls; get_ticket_offers is only needed to pick specific sections.",
+  "exampleOrigins": ["ticketmaster.com", "eventbrite.com", "stubhub.com", "fandango.com", "facebook.com"],
+  "schemaOrgTypes": ["Event", "Offer", "Ticket", "Seat", "EventReservation", "Place"],
+  "vocabularyExtensions": [],
+  "entities": {
+    "TicketOffer": {
+      "type": "object",
+      "description": "Tickets purchasable together for the requested quantity, with all-in pricing (fees included).",
+      "properties": {
+        "offerId": { "type": "string" },
+        "name": { "type": "string", "description": "Ticket type, e.g. 'Standard Admission', 'VIP', 'Resale'." },
+        "seatSection": { "type": "string" },
+        "seatRow": { "type": "string" },
+        "seats": { "type": "string", "description": "e.g. '5-6'; absent for general admission." },
+        "price": { "type": "number", "description": "Per ticket, incl. fees." },
+        "totalPrice": { "type": "number", "description": "For the requested quantity, incl. fees and taxes." },
+        "priceCurrency": { "type": "string" },
+        "resale": { "type": "boolean" }
+      },
+      "required": ["offerId", "price", "totalPrice", "priceCurrency"]
+    },
+    "EventSummary": {
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string" },
+        "name": { "type": "string" },
+        "startDate": { "type": "string", "format": "date-time" },
+        "venueName": { "type": "string" },
+        "addressLocality": { "type": "string" },
+        "eventStatus": { "type": "string", "enum": ["EventScheduled", "EventRescheduled", "EventPostponed", "EventCancelled", "EventMovedOnline"] },
+        "availability": { "type": "string", "enum": ["InStock", "LimitedAvailability", "SoldOut"] },
+        "isAccessibleForFree": { "type": "boolean" },
+        "lowPrice": { "type": "number", "description": "Lowest all-in ticket price." },
+        "priceCurrency": { "type": "string" },
+        "offers": { "type": "array", "items": { "$ref": "#/entities/TicketOffer" }, "description": "Up to 3 cheapest offers; present only when quantity was given." },
+        "url": { "type": "string", "format": "uri" }
+      },
+      "required": ["eventId", "name", "startDate", "eventStatus"]
+    }
+  },
+  "tools": [
+    {
+      "name": "search_events",
+      "title": "Search events",
+      "description": "Search events by keyword (performer, team, show), location, dates or category. Results carry eventId, start time, venue, eventStatus and lowest price; pass quantity to also get the cheapest all-in ticket offers (offerId) per event, so reserve_tickets can be called directly.",
+      "schemaOrg": { "action": "SearchAction", "object": "Event" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Performer, team, show or keywords." },
+          "location": { "type": "string", "description": "City, venue or 'near me'." },
+          "startDate": { "type": "string", "format": "date", "description": "Earliest event date." },
+          "endDate": { "type": "string", "format": "date", "description": "Latest event date." },
+          "category": { "type": "string", "enum": ["music", "sports", "theater", "comedy", "family", "arts", "film", "community", "business"] },
+          "maxPrice": { "type": "number", "description": "Max all-in price per ticket." },
+          "isAccessibleForFree": { "type": "boolean", "description": "Only free events." },
+          "quantity": { "type": "integer", "minimum": 1, "maximum": 10, "description": "Tickets wanted; adds offers to each result." },
+          "sort": { "type": "string", "enum": ["relevance", "date", "price_asc"], "default": "relevance" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 },
+          "cursor": { "type": "string" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "events": { "type": "array", "items": { "$ref": "#/entities/EventSummary" } },
+          "nextCursor": { "type": "string" }
+        },
+        "required": ["events"]
+      },
+      "examples": [
+        {
+          "input": { "query": "warriors lakers", "location": "San Francisco", "quantity": 2 },
+          "output": {
+            "events": [
+              { "eventId": "ev_301", "name": "Golden State Warriors vs. Los Angeles Lakers", "startDate": "2026-10-24T19:30:00-07:00", "venueName": "Chase Center", "addressLocality": "San Francisco", "eventStatus": "EventScheduled", "availability": "LimitedAvailability", "isAccessibleForFree": false, "lowPrice": 95, "priceCurrency": "USD", "offers": [
+                { "offerId": "of_301_b", "name": "Standard", "seatSection": "205", "seatRow": "3", "seats": "11-12", "price": 95, "totalPrice": 190, "priceCurrency": "USD", "resale": false },
+                { "offerId": "of_301_a", "name": "Standard", "seatSection": "112", "seatRow": "8", "seats": "5-6", "price": 185, "totalPrice": 370, "priceCurrency": "USD", "resale": true }
+              ], "url": "https://example.com/event/ev_301" }
+            ],
+            "nextCursor": "c2"
+          }
+        }
+      ]
+    },
+    {
+      "name": "get_event",
+      "title": "Get event details",
+      "description": "Full details for one event: organizer description, performers/lineup, door time, age restrictions, venue address and bag/refund policies. Use for questions search results don't answer.",
+      "schemaOrg": { "action": null, "object": "Event" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": { "eventId": { "type": "string" } },
+        "required": ["eventId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "event": { "$ref": "#/entities/EventSummary" },
+          "description": { "type": "string", "description": "Organizer-written text." },
+          "performers": { "type": "array", "items": { "type": "string" } },
+          "doorTime": { "type": "string", "format": "date-time" },
+          "typicalAgeRange": { "type": "string", "description": "e.g. '21+', 'All ages'." },
+          "address": { "$ref": "common#/entities/PostalAddress" },
+          "organizer": { "type": "string" },
+          "policies": { "type": "string", "description": "Bag, entry and refund policies." }
+        },
+        "required": ["event"]
+      },
+      "examples": [
+        {
+          "input": { "eventId": "ev_301" },
+          "output": {
+            "event": { "eventId": "ev_301", "name": "Golden State Warriors vs. Los Angeles Lakers", "startDate": "2026-10-24T19:30:00-07:00", "venueName": "Chase Center", "eventStatus": "EventScheduled" },
+            "description": "Regular season home game.",
+            "performers": ["Golden State Warriors", "Los Angeles Lakers"],
+            "doorTime": "2026-10-24T18:00:00-07:00",
+            "typicalAgeRange": "All ages",
+            "address": { "streetAddress": "1 Warriors Way", "addressLocality": "San Francisco", "addressRegion": "CA", "postalCode": "94158", "addressCountry": "US" },
+            "organizer": "Golden State Warriors",
+            "policies": "Clear bags up to 12\"x6\"x12\" only. Mobile entry. All sales final."
+          }
+        }
+      ]
+    },
+    {
+      "name": "get_ticket_offers",
+      "title": "Get ticket offers",
+      "description": "List available tickets for an event for a quantity, filterable by section and price, with seat locations and all-in prices. Use when the user cares where they sit; each offerId can be passed to reserve_tickets.",
+      "schemaOrg": { "action": null, "object": "Offer" },
+      "nounRationale": "Ticket offers are Schema.org Offers for Tickets; 'ticket offers' names both.",
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "eventId": { "type": "string" },
+          "quantity": { "type": "integer", "minimum": 1, "maximum": 10, "default": 2 },
+          "section": { "type": "string", "description": "Section name/number or area, e.g. '112', 'Floor', 'Lower level'." },
+          "maxPrice": { "type": "number", "description": "Max all-in price per ticket." },
+          "sort": { "type": "string", "enum": ["price_asc", "best_seats"], "default": "price_asc" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 }
+        },
+        "required": ["eventId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "eventId": { "type": "string" },
+          "offers": { "type": "array", "items": { "$ref": "#/entities/TicketOffer" } },
+          "seatMapUrl": { "type": "string", "format": "uri" }
+        },
+        "required": ["eventId", "offers"]
+      },
+      "examples": [
+        {
+          "input": { "eventId": "ev_301", "quantity": 2, "section": "Lower level" },
+          "output": {
+            "eventId": "ev_301",
+            "offers": [
+              { "offerId": "of_301_a", "name": "Standard", "seatSection": "112", "seatRow": "8", "seats": "5-6", "price": 185, "totalPrice": 370, "priceCurrency": "USD", "resale": true },
+              { "offerId": "of_301_c", "name": "Standard", "seatSection": "104", "seatRow": "15", "seats": "1-2", "price": 210, "totalPrice": 420, "priceCurrency": "USD", "resale": false }
+            ],
+            "seatMapUrl": "https://example.com/event/ev_301/seatmap"
+          }
+        }
+      ]
+    },
+    {
+      "name": "reserve_tickets",
+      "title": "Buy tickets",
+      "description": "Purchase a ticket offer with the user's saved payment method; tickets are delivered to the account. Only call when the user explicitly asked to buy. Most ticket sales are final.",
+      "schemaOrg": { "action": "ReserveAction", "object": "EventReservation" },
+      "nounRationale": "The purchase creates an EventReservation holding the Tickets.",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "offerId": { "type": "string" },
+          "quantity": { "type": "integer", "minimum": 1, "maximum": 10, "description": "Defaults to the quantity the offer was priced for." }
+        },
+        "required": ["offerId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "reservation": { "$ref": "common#/entities/ReservationSummary" },
+          "confirmationNumber": { "type": "string" },
+          "ticketDelivery": { "type": "string", "description": "e.g. 'Mobile tickets in the app'." }
+        },
+        "required": ["reservation"]
+      },
+      "examples": [
+        {
+          "input": { "offerId": "of_301_a" },
+          "output": {
+            "reservation": { "reservationId": "r_ev_12", "reservationType": "EventReservation", "reservationStatus": "ReservationConfirmed", "name": "Warriors vs. Lakers – Sec 112, Row 8, Seats 5-6", "startTime": "2026-10-24T19:30:00-07:00", "totalPrice": 370, "priceCurrency": "USD", "cancellable": false },
+            "confirmationNumber": "38-11209/SF",
+            "ticketDelivery": "Mobile tickets in the app"
+          }
+        }
+      ]
+    },
+    {
+      "name": "rsvp_event",
+      "title": "RSVP to event",
+      "description": "RSVP or register for a free event (going or interested). Returns the EventReservation when going. To withdraw an RSVP, use cancel_reservation.",
+      "schemaOrg": { "action": "RsvpAction", "object": "Event" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "eventId": { "type": "string" },
+          "rsvpResponse": { "type": "string", "enum": ["RsvpResponseYes", "RsvpResponseMaybe"], "default": "RsvpResponseYes" },
+          "quantity": { "type": "integer", "minimum": 1, "maximum": 10, "default": 1 }
+        },
+        "required": ["eventId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "eventId": { "type": "string" },
+          "rsvpResponse": { "type": "string" },
+          "reservation": { "$ref": "common#/entities/ReservationSummary" }
+        },
+        "required": ["eventId", "rsvpResponse"]
+      },
+      "examples": [
+        {
+          "input": { "eventId": "ev_410" },
+          "output": { "eventId": "ev_410", "rsvpResponse": "RsvpResponseYes", "reservation": { "reservationId": "r_ev_20", "reservationType": "EventReservation", "reservationStatus": "ReservationConfirmed", "name": "SF Python Meetup: Async in Practice", "startTime": "2026-10-08T18:30:00-07:00", "totalPrice": 0, "priceCurrency": "USD", "cancellable": true } }
+        }
+      ]
+    },
+    {
+      "name": "send_tickets",
+      "title": "Transfer tickets",
+      "description": "Transfer tickets from one of the user's EventReservations to another person by email; the recipient must accept. Only call when the user explicitly asked to send them.",
+      "schemaOrg": { "action": "SendAction", "object": "Ticket" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "reservationId": { "type": "string" },
+          "recipientEmail": { "type": "string", "format": "email", "description": "Recipient's email; they claim the tickets from it." },
+          "quantity": { "type": "integer", "minimum": 1, "description": "Omit to transfer all tickets." }
+        },
+        "required": ["reservationId", "recipientEmail"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "transferId": { "type": "string" },
+          "transferStatus": { "type": "string", "enum": ["pending", "accepted"] },
+          "recipientEmail": { "type": "string" },
+          "quantity": { "type": "integer" }
+        },
+        "required": ["transferId", "transferStatus"]
+      },
+      "examples": [
+        { "input": { "reservationId": "r_ev_12", "recipientEmail": "sam@example.com", "quantity": 1 }, "output": { "transferId": "tr_1", "transferStatus": "pending", "recipientEmail": "sam@example.com", "quantity": 1 } }
+      ]
+    },
+    { "$ref": "common#list_reservations" },
+    { "$ref": "common#cancel_reservation" }
+  ],
+  "cujs": [
+    {
+      "id": "buy-tickets",
+      "title": "Find an event and buy tickets",
+      "description": "Passing quantity makes search return priced offers, so get_ticket_offers is skipped.",
+      "prevalence": "high",
+      "userProvides": ["query", "quantity"],
+      "goal": { "tool": "reserve_tickets" },
+      "path": [
+        { "tool": "search_events", "args": { "query": "$user.query", "quantity": "$user.quantity" } },
+        { "tool": "reserve_tickets", "args": { "offerId": "$steps.0.events.0.offers.0.offerId" } }
+      ]
+    },
+    {
+      "id": "compare-ticket-offers",
+      "title": "Compare seats and prices for an event",
+      "prevalence": "high",
+      "userProvides": ["query", "quantity", "section"],
+      "goal": { "tool": "get_ticket_offers" },
+      "path": [
+        { "tool": "search_events", "args": { "query": "$user.query" } },
+        { "tool": "get_ticket_offers", "args": { "eventId": "$steps.0.events.0.eventId", "quantity": "$user.quantity", "section": "$user.section" } }
+      ]
+    },
+    {
+      "id": "buy-viewed-event-tickets",
+      "title": "Pick seats for the event on screen and buy",
+      "description": "eventId comes from the page (common#get_current_page) or conversation.",
+      "prevalence": "medium",
+      "userProvides": ["eventId", "quantity", "section"],
+      "goal": { "tool": "reserve_tickets" },
+      "path": [
+        { "tool": "get_ticket_offers", "args": { "eventId": "$user.eventId", "quantity": "$user.quantity", "section": "$user.section" } },
+        { "tool": "reserve_tickets", "args": { "offerId": "$steps.0.offers.0.offerId" } }
+      ]
+    },
+    {
+      "id": "discover-events",
+      "title": "What's on near me?",
+      "prevalence": "high",
+      "userProvides": ["location", "startDate", "endDate", "category"],
+      "path": [{ "tool": "search_events", "args": { "location": "$user.location", "startDate": "$user.startDate", "endDate": "$user.endDate", "category": "$user.category" } }]
+    },
+    {
+      "id": "event-details",
+      "title": "Check door time, lineup or policies for an event",
+      "prevalence": "medium",
+      "userProvides": ["query"],
+      "goal": { "tool": "get_event" },
+      "path": [
+        { "tool": "search_events", "args": { "query": "$user.query" } },
+        { "tool": "get_event", "args": { "eventId": "$steps.0.events.0.eventId" } }
+      ]
+    },
+    {
+      "id": "rsvp-free-event",
+      "title": "RSVP to a free event",
+      "prevalence": "medium",
+      "userProvides": ["query"],
+      "goal": { "tool": "rsvp_event" },
+      "path": [
+        { "tool": "search_events", "args": { "query": "$user.query", "isAccessibleForFree": true } },
+        { "tool": "rsvp_event", "args": { "eventId": "$steps.0.events.0.eventId" } }
+      ]
+    },
+    {
+      "id": "view-my-tickets",
+      "title": "See my upcoming tickets",
+      "prevalence": "high",
+      "userProvides": [],
+      "path": [{ "tool": "list_reservations", "args": { "timeframe": "upcoming", "reservationType": "EventReservation" } }]
+    },
+    {
+      "id": "transfer-tickets",
+      "title": "Send tickets to a friend",
+      "prevalence": "medium",
+      "userProvides": ["query", "recipientEmail"],
+      "goal": { "tool": "send_tickets" },
+      "path": [
+        { "tool": "list_reservations", "args": { "reservationType": "EventReservation", "query": "$user.query" } },
+        { "tool": "send_tickets", "args": { "reservationId": "$steps.0.reservations.0.reservationId", "recipientEmail": "$user.recipientEmail" } }
+      ]
+    },
+    {
+      "id": "cancel-rsvp",
+      "title": "Withdraw an RSVP or cancel refundable tickets",
+      "prevalence": "low",
+      "userProvides": ["query"],
+      "goal": { "tool": "cancel_reservation" },
+      "path": [
+        { "tool": "list_reservations", "args": { "reservationType": "EventReservation", "query": "$user.query" } },
+        { "tool": "cancel_reservation", "args": { "reservationId": "$steps.0.reservations.0.reservationId" } }
+      ]
+    }
+  ]
+}

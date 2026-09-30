@@ -1,0 +1,484 @@
+{
+  "$schema": "../../schema/domain.schema.json",
+  "id": "education",
+  "name": "Education & Online Learning",
+  "summary": "Course marketplaces, LMSs and practice apps: find and enroll in courses, resume where you left off, study a topic, practice, and track assignments and progress. Course results carry the next session's courseInstanceId and enrollments/assignments carry the lessonId to open, so enrolling and resuming are each two calls.",
+  "exampleOrigins": ["coursera.org", "duolingo.com", "khanacademy.org"],
+  "schemaOrgTypes": ["Course", "CourseInstance", "LearningResource", "Quiz", "EducationalOccupationalCredential"],
+  "vocabularyExtensions": [
+    { "term": "Enrollment", "kind": "type", "rationale": "Schema.org models enrolling as RegisterAction and offerings as CourseInstance, but has no type for a learner's ongoing enrollment record (progress, next lesson, certificate)." },
+    { "term": "Assignment", "kind": "type", "rationale": "Schema.org has no type for graded coursework with a due date and submission status; Quiz/LearningResource describe content, not the learner's obligation." }
+  ],
+  "entities": {
+    "LessonRef": {
+      "type": "object",
+      "description": "A lesson (video, reading, exercise or quiz) that begin_lesson can open.",
+      "properties": {
+        "lessonId": { "type": "string" },
+        "name": { "type": "string" },
+        "learningResourceType": { "type": "string", "enum": ["video", "article", "exercise", "quiz", "assignment"] },
+        "timeRequired": { "type": "string", "description": "ISO 8601 duration, e.g. PT10M." }
+      },
+      "required": ["lessonId", "name"]
+    },
+    "CourseSummary": {
+      "type": "object",
+      "description": "Course card with the decision facts and the next session, enough to call enroll_course without get_course.",
+      "properties": {
+        "courseId": { "type": "string" },
+        "name": { "type": "string" },
+        "provider": { "type": "string", "description": "University, company or instructor offering it." },
+        "educationalLevel": { "type": "string", "enum": ["Beginner", "Intermediate", "Advanced", "AllLevels"] },
+        "inLanguage": { "type": "string" },
+        "ratingValue": { "type": "number" },
+        "reviewCount": { "type": "integer" },
+        "timeRequired": { "type": "string", "description": "ISO 8601 total duration, e.g. PT40H." },
+        "isAccessibleForFree": { "type": "boolean", "description": "True if it can be taken (or audited) free." },
+        "price": { "type": "number", "description": "Price of the paid/certificate option." },
+        "priceCurrency": { "type": "string" },
+        "educationalCredentialAwarded": { "type": "string", "description": "e.g. 'Certificate', 'Professional Certificate'; absent if none." },
+        "nextSession": {
+          "type": "object",
+          "description": "Next CourseInstance; absent for fully self-paced courses.",
+          "properties": {
+            "courseInstanceId": { "type": "string" },
+            "startDate": { "type": "string", "format": "date" },
+            "courseMode": { "type": "string", "enum": ["self_paced", "scheduled", "live"] }
+          },
+          "required": ["courseInstanceId", "startDate"]
+        },
+        "url": { "type": "string", "format": "uri" }
+      },
+      "required": ["courseId", "name", "provider"]
+    },
+    "EnrollmentSummary": {
+      "type": "object",
+      "properties": {
+        "enrollmentId": { "type": "string" },
+        "courseId": { "type": "string" },
+        "name": { "type": "string", "description": "Course name." },
+        "provider": { "type": "string" },
+        "progressPercent": { "type": "number", "minimum": 0, "maximum": 100 },
+        "nextLesson": { "$ref": "#/entities/LessonRef" },
+        "nextDueDate": { "type": "string", "format": "date-time" },
+        "completed": { "type": "boolean" },
+        "certificateUrl": { "type": "string", "format": "uri" }
+      },
+      "required": ["enrollmentId", "courseId", "name", "progressPercent"]
+    }
+  },
+  "tools": [
+    {
+      "name": "search_courses",
+      "title": "Search courses",
+      "description": "Search the course catalog by topic with optional filters (level, language, free, certificate, length, provider). Results include provider, rating, duration, price, credential and the next session's courseInstanceId — enough to call enroll_course without get_course.",
+      "schemaOrg": { "action": "SearchAction", "object": "Course" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Topic, skill, course or language name." },
+          "educationalLevel": { "type": "string", "enum": ["Beginner", "Intermediate", "Advanced"] },
+          "inLanguage": { "type": "string", "description": "BCP 47 tag of instruction language." },
+          "isAccessibleForFree": { "type": "boolean", "description": "Only free / auditable courses." },
+          "hasCertificate": { "type": "boolean" },
+          "maxHours": { "type": "integer", "description": "Maximum total hours." },
+          "provider": { "type": "string" },
+          "sort": { "type": "string", "enum": ["relevance", "rating", "popular", "newest"], "default": "relevance" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 },
+          "cursor": { "type": "string" }
+        },
+        "required": ["query"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "courses": { "type": "array", "items": { "$ref": "#/entities/CourseSummary" } },
+          "nextCursor": { "type": "string" }
+        },
+        "required": ["courses"]
+      },
+      "examples": [
+        {
+          "input": { "query": "python", "educationalLevel": "Beginner", "hasCertificate": true },
+          "output": {
+            "courses": [
+              { "courseId": "crs_py4e", "name": "Python for Everybody", "provider": "University of Michigan", "educationalLevel": "Beginner", "inLanguage": "en", "ratingValue": 4.8, "reviewCount": 212000, "timeRequired": "PT60H", "isAccessibleForFree": true, "price": 49, "priceCurrency": "USD", "educationalCredentialAwarded": "Certificate", "nextSession": { "courseInstanceId": "ci_py4e_1005", "startDate": "2026-10-05", "courseMode": "scheduled" }, "url": "https://learn.example.com/c/crs_py4e" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "get_course",
+      "title": "Get course details",
+      "description": "Full details for one course: description, prerequisites, syllabus, instructors, all upcoming sessions (courseInstanceId) and top reviews. Use when the user asks about content, workload or a specific start date.",
+      "schemaOrg": { "action": null, "object": "Course" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": { "courseId": { "type": "string" } },
+        "required": ["courseId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "course": { "$ref": "#/entities/CourseSummary" },
+          "description": { "type": "string" },
+          "coursePrerequisites": { "type": "array", "items": { "type": "string" } },
+          "syllabusSections": {
+            "type": "array",
+            "items": { "type": "object", "properties": { "name": { "type": "string" }, "timeRequired": { "type": "string" } } }
+          },
+          "instructors": { "type": "array", "items": { "type": "string" } },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "courseInstanceId": { "type": "string" },
+                "startDate": { "type": "string", "format": "date" },
+                "endDate": { "type": "string", "format": "date" },
+                "courseMode": { "type": "string", "enum": ["self_paced", "scheduled", "live"] }
+              },
+              "required": ["courseInstanceId", "startDate"]
+            }
+          },
+          "reviews": {
+            "type": "array",
+            "items": { "type": "object", "properties": { "ratingValue": { "type": "number" }, "reviewBody": { "type": "string" } } }
+          }
+        },
+        "required": ["course"]
+      },
+      "examples": [
+        {
+          "input": { "courseId": "crs_py4e" },
+          "output": {
+            "course": { "courseId": "crs_py4e", "name": "Python for Everybody", "provider": "University of Michigan", "educationalLevel": "Beginner", "timeRequired": "PT60H", "price": 49, "priceCurrency": "USD" },
+            "description": "Learn to program and analyze data with Python. No prior experience required.",
+            "coursePrerequisites": [],
+            "syllabusSections": [{ "name": "Why program?", "timeRequired": "PT3H" }, { "name": "Variables and expressions", "timeRequired": "PT4H" }],
+            "instructors": ["Charles Severance"],
+            "sessions": [
+              { "courseInstanceId": "ci_py4e_1005", "startDate": "2026-10-05", "endDate": "2026-12-14", "courseMode": "scheduled" },
+              { "courseInstanceId": "ci_py4e_1102", "startDate": "2026-11-02", "endDate": "2027-01-11", "courseMode": "scheduled" }
+            ],
+            "reviews": [{ "ratingValue": 5, "reviewBody": "Perfect first programming course." }]
+          }
+        }
+      ]
+    },
+    {
+      "name": "enroll_course",
+      "title": "Enroll in course",
+      "description": "Enroll the user in a course (optionally a specific session). 'audit' is free; 'certificate' charges the saved payment method or starts the offered free trial. Only call when the user asked to enroll; returns the first lesson for begin_lesson.",
+      "schemaOrg": { "action": "RegisterAction", "object": "Course" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "courseId": { "type": "string" },
+          "courseInstanceId": { "type": "string", "description": "Session to join; omit for self-paced or the next session." },
+          "enrollmentType": { "type": "string", "enum": ["audit", "certificate"], "default": "audit" }
+        },
+        "required": ["courseId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "enrollmentId": { "type": "string" },
+          "courseId": { "type": "string" },
+          "enrollmentStatus": { "type": "string", "enum": ["active", "starts_later", "payment_required", "waitlisted"] },
+          "startDate": { "type": "string", "format": "date" },
+          "charged": { "$ref": "common#/entities/PriceSpecification" },
+          "firstLesson": { "$ref": "#/entities/LessonRef" },
+          "url": { "type": "string", "format": "uri", "description": "Course home, or payment page when payment_required." }
+        },
+        "required": ["enrollmentId", "courseId", "enrollmentStatus"]
+      },
+      "examples": [
+        {
+          "input": { "courseId": "crs_py4e", "courseInstanceId": "ci_py4e_1005", "enrollmentType": "audit" },
+          "output": { "enrollmentId": "enr_501", "courseId": "crs_py4e", "enrollmentStatus": "starts_later", "startDate": "2026-10-05", "firstLesson": { "lessonId": "les_py_001", "name": "Welcome to Python", "learningResourceType": "video", "timeRequired": "PT6M" }, "url": "https://learn.example.com/c/crs_py4e/home" }
+        }
+      ]
+    },
+    {
+      "name": "list_enrollments",
+      "title": "List my courses",
+      "description": "List the user's enrolled courses with progress, the next lesson to take (lessonId), next deadline and certificate link when completed, plus the current streak. Answers 'where was I?' and 'how am I doing?' in one call.",
+      "schemaOrg": { "action": null, "object": "Enrollment" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string", "enum": ["in_progress", "completed", "all"], "default": "in_progress" },
+          "query": { "type": "string", "description": "Filter by course name." },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "enrollments": { "type": "array", "items": { "$ref": "#/entities/EnrollmentSummary" } },
+          "streakDays": { "type": "integer", "description": "Consecutive days with activity." }
+        },
+        "required": ["enrollments"]
+      },
+      "examples": [
+        {
+          "input": {},
+          "output": {
+            "enrollments": [
+              { "enrollmentId": "enr_480", "courseId": "crs_ml", "name": "Machine Learning Specialization", "provider": "Stanford Online", "progressPercent": 42, "nextLesson": { "lessonId": "les_ml_214", "name": "Regularization to reduce overfitting", "learningResourceType": "video", "timeRequired": "PT9M" }, "nextDueDate": "2026-10-04T23:59:00-07:00", "completed": false }
+            ],
+            "streakDays": 12
+          }
+        }
+      ]
+    },
+    {
+      "name": "search_lessons",
+      "title": "Search lessons",
+      "description": "Find individual lessons — videos, articles, practice exercises or quizzes — on a topic, optionally by grade/level or within one course. Results carry lessonId for begin_lesson; no enrollment needed.",
+      "schemaOrg": { "action": "SearchAction", "object": "LearningResource" },
+      "nounRationale": "'Lesson' is the term every learning site uses for a single LearningResource (video, article, exercise, quiz).",
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Topic or skill, e.g. 'adding fractions'." },
+          "learningResourceType": { "type": "string", "enum": ["video", "article", "exercise", "quiz"] },
+          "educationalLevel": { "type": "string", "description": "Grade or level, e.g. 'Grade 6', 'AP', 'College'." },
+          "courseId": { "type": "string", "description": "Search within one course." },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 }
+        },
+        "required": ["query"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "lessons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "lessonId": { "type": "string" },
+                "name": { "type": "string" },
+                "learningResourceType": { "type": "string" },
+                "courseName": { "type": "string" },
+                "educationalLevel": { "type": "string" },
+                "timeRequired": { "type": "string" },
+                "url": { "type": "string", "format": "uri" }
+              },
+              "required": ["lessonId", "name", "learningResourceType"]
+            }
+          }
+        },
+        "required": ["lessons"]
+      },
+      "examples": [
+        {
+          "input": { "query": "adding fractions with unlike denominators", "learningResourceType": "exercise" },
+          "output": {
+            "lessons": [
+              { "lessonId": "les_frac_07", "name": "Add fractions with unlike denominators", "learningResourceType": "exercise", "courseName": "5th grade math", "educationalLevel": "Grade 5", "timeRequired": "PT15M", "url": "https://learn.example.com/l/les_frac_07" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "begin_lesson",
+      "title": "Start lesson",
+      "description": "Open a lesson, exercise, quiz or assignment in the page and hand off to the learner. Does not answer questions, submit work or mark anything complete.",
+      "schemaOrg": { "action": null, "object": "LearningResource" },
+      "nounRationale": "'Lesson' is the UI term for a LearningResource unit.",
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": { "lessonId": { "type": "string" } },
+        "required": ["lessonId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "lesson": { "$ref": "#/entities/LessonRef" },
+          "courseName": { "type": "string" },
+          "url": { "type": "string", "format": "uri" }
+        },
+        "required": ["lesson", "url"]
+      },
+      "examples": [
+        {
+          "input": { "lessonId": "les_ml_214" },
+          "output": { "lesson": { "lessonId": "les_ml_214", "name": "Regularization to reduce overfitting", "learningResourceType": "video", "timeRequired": "PT9M" }, "courseName": "Machine Learning Specialization", "url": "https://learn.example.com/l/les_ml_214" }
+        }
+      ]
+    },
+    {
+      "name": "begin_practice_session",
+      "title": "Start practice session",
+      "description": "Start an adaptive practice session in the page: daily practice (keeps the streak), review of past mistakes, or a drill on one skill. Use for 'practice' or 'review'; use begin_lesson to continue new course material.",
+      "schemaOrg": { "action": null, "object": "Quiz" },
+      "nounRationale": "A practice session is a generated Quiz; 'practice' is the UI term.",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "mode": { "type": "string", "enum": ["daily_practice", "review_mistakes", "skill"], "default": "daily_practice" },
+          "courseId": { "type": "string", "description": "Which course/language; defaults to the current one." },
+          "skill": { "type": "string", "description": "Skill or topic for mode=skill, e.g. 'past tense'." },
+          "durationMinutes": { "type": "integer", "minimum": 1, "maximum": 60 }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "courseName": { "type": "string" },
+          "numberOfQuestions": { "type": "integer" },
+          "streakDays": { "type": "integer" },
+          "url": { "type": "string", "format": "uri" }
+        },
+        "required": ["url"]
+      },
+      "examples": [
+        {
+          "input": { "mode": "review_mistakes" },
+          "output": { "name": "Mistakes review", "courseName": "Spanish", "numberOfQuestions": 15, "streakDays": 12, "url": "https://learn.example.com/practice/mistakes" }
+        }
+      ]
+    },
+    {
+      "name": "list_assignments",
+      "title": "List my assignments",
+      "description": "List the user's assignments, quizzes and exams across enrolled courses (or one course) with due dates, status and grades, soonest due first. Each carries lessonId so begin_lesson can open it.",
+      "schemaOrg": { "action": null, "object": "Assignment" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string", "enum": ["upcoming", "overdue", "submitted", "graded", "all"], "default": "upcoming" },
+          "courseId": { "type": "string" },
+          "dueBefore": { "type": "string", "format": "date" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "assignments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "assignmentId": { "type": "string" },
+                "lessonId": { "type": "string" },
+                "name": { "type": "string" },
+                "courseId": { "type": "string" },
+                "courseName": { "type": "string" },
+                "dueDate": { "type": "string", "format": "date-time" },
+                "status": { "type": "string", "enum": ["upcoming", "overdue", "submitted", "graded"] },
+                "grade": { "type": "string", "description": "e.g. '18/20' when graded." }
+              },
+              "required": ["assignmentId", "lessonId", "name", "courseName", "dueDate", "status"]
+            }
+          }
+        },
+        "required": ["assignments"]
+      },
+      "examples": [
+        {
+          "input": { "dueBefore": "2026-10-04" },
+          "output": {
+            "assignments": [
+              { "assignmentId": "asg_77", "lessonId": "les_calc_q3", "name": "Problem Set 3: Derivatives", "courseId": "crs_calc1", "courseName": "Calculus I", "dueDate": "2026-10-02T23:59:00-07:00", "status": "upcoming" },
+              { "assignmentId": "asg_81", "lessonId": "les_ml_quiz4", "name": "Week 4 quiz", "courseId": "crs_ml", "courseName": "Machine Learning Specialization", "dueDate": "2026-10-04T23:59:00-07:00", "status": "upcoming" }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "cujs": [
+    {
+      "id": "find-and-enroll",
+      "title": "Find a course and enroll",
+      "description": "Search results carry courseId and the next session's courseInstanceId, so no get_course is needed.",
+      "prevalence": "high",
+      "userProvides": ["query"],
+      "path": [
+        { "tool": "search_courses", "args": { "query": "$user.query" } },
+        { "tool": "enroll_course", "args": { "courseId": "$steps.0.courses.0.courseId", "courseInstanceId": "$steps.0.courses.0.nextSession.courseInstanceId" } }
+      ]
+    },
+    {
+      "id": "research-course",
+      "title": "Check a course's syllabus, prerequisites or start dates",
+      "prevalence": "medium",
+      "userProvides": ["query"],
+      "path": [
+        { "tool": "search_courses", "args": { "query": "$user.query" } },
+        { "tool": "get_course", "args": { "courseId": "$steps.0.courses.0.courseId" } }
+      ]
+    },
+    {
+      "id": "resume-learning",
+      "title": "Pick up where I left off",
+      "description": "Enrollments carry nextLesson.lessonId, so resuming is list + open.",
+      "prevalence": "high",
+      "userProvides": ["query"],
+      "path": [
+        { "tool": "list_enrollments", "args": { "query": "$user.query" } },
+        { "tool": "begin_lesson", "args": { "lessonId": "$steps.0.enrollments.0.nextLesson.lessonId" } }
+      ]
+    },
+    {
+      "id": "study-topic",
+      "title": "Watch a video or practice exercises on a topic",
+      "prevalence": "high",
+      "userProvides": ["query", "learningResourceType"],
+      "path": [
+        { "tool": "search_lessons", "args": { "query": "$user.query", "learningResourceType": "$user.learningResourceType" } },
+        { "tool": "begin_lesson", "args": { "lessonId": "$steps.0.lessons.0.lessonId" } }
+      ]
+    },
+    {
+      "id": "daily-practice",
+      "title": "Do today's practice / keep my streak",
+      "prevalence": "high",
+      "userProvides": [],
+      "path": [{ "tool": "begin_practice_session", "args": { "mode": "daily_practice" } }]
+    },
+    {
+      "id": "check-deadlines",
+      "title": "What's due soon?",
+      "prevalence": "high",
+      "userProvides": ["dueBefore"],
+      "path": [{ "tool": "list_assignments", "args": { "status": "upcoming", "dueBefore": "$user.dueBefore" } }]
+    },
+    {
+      "id": "start-assignment",
+      "title": "Open an upcoming assignment",
+      "prevalence": "medium",
+      "userProvides": [],
+      "path": [
+        { "tool": "list_assignments", "args": { "status": "upcoming" } },
+        { "tool": "begin_lesson", "args": { "lessonId": "$steps.0.assignments.0.lessonId" } }
+      ]
+    },
+    {
+      "id": "view-progress",
+      "title": "Check progress or get a certificate",
+      "prevalence": "medium",
+      "userProvides": [],
+      "path": [{ "tool": "list_enrollments", "args": { "status": "all" } }]
+    }
+  ]
+}

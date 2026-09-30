@@ -1,0 +1,365 @@
+{
+  "$schema": "../../schema/domain.schema.json",
+  "id": "lodging",
+  "name": "Lodging",
+  "summary": "Hotels, vacation rentals and hostels: find a place to stay, reserve it, and manage the reservation afterwards. When dates are given, search results carry bookable offers (offerId, total price, cancellation terms), so reserving is two calls with no detail fetch.",
+  "exampleOrigins": ["booking.com", "airbnb.com", "expedia.com", "marriott.com", "tripadvisor.com"],
+  "schemaOrgTypes": ["LodgingBusiness", "Accommodation", "Offer", "LodgingReservation", "Review", "Message"],
+  "vocabularyExtensions": [],
+  "entities": {
+    "LodgingOffer": {
+      "type": "object",
+      "description": "A bookable rate for one accommodation (room/unit) for the requested dates and guests.",
+      "properties": {
+        "offerId": { "type": "string" },
+        "name": { "type": "string", "description": "Accommodation and rate, e.g. 'Double room, city view'." },
+        "totalPrice": { "type": "number", "description": "All-in price for the whole stay incl. taxes and fees." },
+        "priceCurrency": { "type": "string" },
+        "refundable": { "type": "boolean" },
+        "freeCancellationUntil": { "type": "string", "format": "date-time" },
+        "breakfastIncluded": { "type": "boolean" }
+      },
+      "required": ["offerId", "name", "totalPrice", "priceCurrency"]
+    },
+    "LodgingSummary": {
+      "type": "object",
+      "description": "Lodging card with its best offers for the requested dates: enough to reserve without get_lodging.",
+      "properties": {
+        "lodgingId": { "type": "string" },
+        "name": { "type": "string" },
+        "lodgingType": { "type": "string", "enum": ["Hotel", "VacationRental", "Hostel", "BedAndBreakfast", "Resort", "Motel", "Campground"] },
+        "starRating": { "type": "number" },
+        "ratingValue": { "type": "number", "description": "Average guest rating 0-5." },
+        "reviewCount": { "type": "integer" },
+        "addressLocality": { "type": "string" },
+        "url": { "type": "string", "format": "uri" },
+        "offers": { "type": "array", "items": { "$ref": "#/entities/LodgingOffer" }, "description": "Present when dates were given; cheapest first." }
+      },
+      "required": ["lodgingId", "name", "lodgingType"]
+    }
+  },
+  "tools": [
+    {
+      "name": "search_lodging",
+      "title": "Search places to stay",
+      "description": "Search hotels, rentals and hostels by location with optional dates, guests and filters. With dates, each result includes its best bookable offers (offerId, all-in totalPrice, cancellation terms) so reserve_lodging can be called directly.",
+      "schemaOrg": { "action": "SearchAction", "object": "LodgingBusiness" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": { "type": "string", "description": "City, neighborhood, landmark, address, property name or 'near me'." },
+          "checkinTime": { "type": "string", "format": "date" },
+          "checkoutTime": { "type": "string", "format": "date" },
+          "numAdults": { "type": "integer", "minimum": 1, "default": 2 },
+          "numChildren": { "type": "integer", "minimum": 0, "default": 0 },
+          "numberOfRooms": { "type": "integer", "minimum": 1, "default": 1 },
+          "maxPrice": { "type": "number", "description": "Max price per night." },
+          "freeCancellation": { "type": "boolean" },
+          "lodgingType": { "type": "string", "enum": ["Hotel", "VacationRental", "Hostel", "BedAndBreakfast", "Resort", "Motel", "Campground"] },
+          "amenityFeature": { "type": "array", "items": { "type": "string" }, "description": "Required amenities, e.g. ['pool','parking','pets','wifi']." },
+          "minRating": { "type": "number", "minimum": 0, "maximum": 5 },
+          "sort": { "type": "string", "enum": ["recommended", "price_asc", "rating", "distance"], "default": "recommended" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 },
+          "cursor": { "type": "string" }
+        },
+        "required": ["location"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/entities/LodgingSummary" } },
+          "nextCursor": { "type": "string" }
+        },
+        "required": ["items"]
+      },
+      "examples": [
+        {
+          "input": { "location": "Lisbon", "checkinTime": "2026-10-12", "checkoutTime": "2026-10-15", "numAdults": 2, "freeCancellation": true },
+          "output": {
+            "items": [
+              { "lodgingId": "lg_101", "name": "Hotel Avenida", "lodgingType": "Hotel", "starRating": 4, "ratingValue": 4.4, "reviewCount": 3120, "addressLocality": "Lisbon", "url": "https://example.com/lodging/lg_101", "offers": [{ "offerId": "of_101_dbl", "name": "Double room, city view", "totalPrice": 540, "priceCurrency": "EUR", "refundable": true, "freeCancellationUntil": "2026-10-10T23:59:00+01:00", "breakfastIncluded": true }] },
+              { "lodgingId": "lg_205", "name": "Alfama Loft with River View", "lodgingType": "VacationRental", "ratingValue": 4.9, "reviewCount": 212, "addressLocality": "Lisbon", "offers": [{ "offerId": "of_205_ent", "name": "Entire apartment, 1 bedroom", "totalPrice": 486, "priceCurrency": "EUR", "refundable": true, "freeCancellationUntil": "2026-10-05T23:59:00+01:00" }] }
+            ],
+            "nextCursor": "c2"
+          }
+        }
+      ]
+    },
+    {
+      "name": "get_lodging",
+      "title": "Get lodging details",
+      "description": "Full details for one lodging: description, amenities, check-in/out times, house rules, all offers for the given dates, and recent guest reviews. Use when the user asks about details or options not in search results, or when a lodging page is open.",
+      "schemaOrg": { "action": null, "object": "LodgingBusiness" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "lodgingId": { "type": "string" },
+          "checkinTime": { "type": "string", "format": "date" },
+          "checkoutTime": { "type": "string", "format": "date" },
+          "numAdults": { "type": "integer", "minimum": 1 },
+          "numChildren": { "type": "integer", "minimum": 0 },
+          "include": { "type": "array", "description": "Sections to include (default all).", "items": { "type": "string", "enum": ["description", "amenities", "offers", "policies", "reviews"] } }
+        },
+        "required": ["lodgingId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "lodging": { "$ref": "#/entities/LodgingSummary" },
+          "description": { "type": "string", "description": "Host/property-written text." },
+          "address": { "$ref": "common#/entities/PostalAddress" },
+          "amenityFeature": { "type": "array", "items": { "type": "string" } },
+          "checkinTime": { "type": "string", "format": "time" },
+          "checkoutTime": { "type": "string", "format": "time" },
+          "policies": { "type": "string", "description": "Cancellation policy and house rules." },
+          "reviews": {
+            "type": "array",
+            "items": { "type": "object", "properties": { "ratingValue": { "type": "number" }, "reviewBody": { "type": "string" }, "datePublished": { "type": "string", "format": "date" } } }
+          }
+        },
+        "required": ["lodging"]
+      },
+      "examples": [
+        {
+          "input": { "lodgingId": "lg_101", "checkinTime": "2026-10-12", "checkoutTime": "2026-10-15", "numAdults": 2 },
+          "output": {
+            "lodging": { "lodgingId": "lg_101", "name": "Hotel Avenida", "lodgingType": "Hotel", "starRating": 4, "ratingValue": 4.4, "reviewCount": 3120, "offers": [{ "offerId": "of_101_dbl", "name": "Double room, city view", "totalPrice": 540, "priceCurrency": "EUR", "refundable": true, "freeCancellationUntil": "2026-10-10T23:59:00+01:00", "breakfastIncluded": true }, { "offerId": "of_101_ste", "name": "Junior suite, balcony", "totalPrice": 780, "priceCurrency": "EUR", "refundable": false }] },
+            "address": { "streetAddress": "Av. da Liberdade 123", "addressLocality": "Lisbon", "postalCode": "1250-140", "addressCountry": "PT" },
+            "amenityFeature": ["wifi", "breakfast", "gym", "airport_shuttle"],
+            "checkinTime": "15:00",
+            "checkoutTime": "11:00",
+            "policies": "Free cancellation until 2 days before arrival on refundable rates. No pets.",
+            "reviews": [{ "ratingValue": 5, "reviewBody": "Great location, quiet rooms.", "datePublished": "2026-09-14" }]
+          }
+        }
+      ]
+    },
+    {
+      "name": "reserve_lodging",
+      "title": "Reserve lodging",
+      "description": "Reserve an offer from search_lodging or get_lodging for the signed-in user, guaranteed with their saved payment method. Only call when the user explicitly asked to book. Instant-book returns ReservationConfirmed; request-to-book stays return ReservationPending until the host accepts.",
+      "schemaOrg": { "action": "ReserveAction", "object": "LodgingReservation" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "offerId": { "type": "string" },
+          "guestName": { "type": "string", "description": "Lead guest's full name if not the account holder." },
+          "specialRequests": { "type": "string", "description": "e.g. late arrival, crib, high floor. Not guaranteed." }
+        },
+        "required": ["offerId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "reservation": { "$ref": "common#/entities/ReservationSummary" },
+          "confirmationNumber": { "type": "string" }
+        },
+        "required": ["reservation"]
+      },
+      "examples": [
+        {
+          "input": { "offerId": "of_101_dbl" },
+          "output": {
+            "reservation": { "reservationId": "r_42", "reservationType": "LodgingReservation", "reservationStatus": "ReservationConfirmed", "name": "Hotel Avenida", "startTime": "2026-10-12T15:00:00+01:00", "endTime": "2026-10-15T11:00:00+01:00", "totalPrice": 540, "priceCurrency": "EUR", "cancellable": true, "freeCancellationUntil": "2026-10-10T23:59:00+01:00" },
+            "confirmationNumber": "4521.889.013"
+          }
+        }
+      ]
+    },
+    {
+      "name": "save_lodging",
+      "title": "Save to wishlist",
+      "description": "Save a lodging to the user's wishlist or favorites for later. Private and reversible; does not reserve anything.",
+      "schemaOrg": { "action": "BookmarkAction", "object": "LodgingBusiness" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "lodgingId": { "type": "string" },
+          "listName": { "type": "string", "description": "Wishlist name; omit for the default list. Created if missing." }
+        },
+        "required": ["lodgingId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "lodgingId": { "type": "string" },
+          "listName": { "type": "string" },
+          "saved": { "type": "boolean" }
+        },
+        "required": ["lodgingId", "saved"]
+      },
+      "examples": [
+        { "input": { "lodgingId": "lg_205", "listName": "Lisbon trip" }, "output": { "lodgingId": "lg_205", "listName": "Lisbon trip", "saved": true } }
+      ]
+    },
+    {
+      "name": "update_reservation",
+      "title": "Change reservation",
+      "description": "Change the dates or guest count of an existing lodging reservation (reservationId from list_reservations). Returns the updated reservation and any price difference charged or refunded. Only call when the user asked to make the change.",
+      "schemaOrg": { "action": "UpdateAction", "object": "LodgingReservation" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "reservationId": { "type": "string" },
+          "checkinTime": { "type": "string", "format": "date" },
+          "checkoutTime": { "type": "string", "format": "date" },
+          "numAdults": { "type": "integer", "minimum": 1 },
+          "numChildren": { "type": "integer", "minimum": 0 }
+        },
+        "required": ["reservationId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "reservation": { "$ref": "common#/entities/ReservationSummary" },
+          "priceDifference": { "$ref": "common#/entities/PriceSpecification", "description": "Positive = extra charge, negative = refund." }
+        },
+        "required": ["reservation"]
+      },
+      "examples": [
+        {
+          "input": { "reservationId": "r_42", "checkoutTime": "2026-10-16" },
+          "output": {
+            "reservation": { "reservationId": "r_42", "reservationType": "LodgingReservation", "reservationStatus": "ReservationConfirmed", "name": "Hotel Avenida", "startTime": "2026-10-12T15:00:00+01:00", "endTime": "2026-10-16T11:00:00+01:00", "totalPrice": 720, "priceCurrency": "EUR", "cancellable": true },
+            "priceDifference": { "price": 180, "priceCurrency": "EUR" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "send_message",
+      "title": "Message the host",
+      "description": "Send a message to the host or property about an existing reservation (arrival time, questions, requests). Only call when the user asked to send it; the text is delivered to a third party.",
+      "schemaOrg": { "action": "SendAction", "object": "Message" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "reservationId": { "type": "string" },
+          "text": { "type": "string", "description": "Message to send, in the user's words." }
+        },
+        "required": ["reservationId", "text"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "conversationId": { "type": "string" },
+          "messageId": { "type": "string" },
+          "dateSent": { "type": "string", "format": "date-time" }
+        },
+        "required": ["conversationId", "messageId"]
+      },
+      "examples": [
+        { "input": { "reservationId": "r_77", "text": "Hi! We'll arrive around 11pm on Oct 12. Is self check-in available?" }, "output": { "conversationId": "cv_77", "messageId": "m_1", "dateSent": "2026-09-30T10:15:00-07:00" } }
+      ]
+    },
+    { "$ref": "common#list_reservations" },
+    { "$ref": "common#get_reservation" },
+    { "$ref": "common#cancel_reservation" }
+  ],
+  "cujs": [
+    {
+      "id": "reserve-lodging",
+      "title": "Find and reserve a place to stay",
+      "description": "Dated search returns offers with offerId, total price and cancellation terms, so no get_lodging call is needed.",
+      "prevalence": "high",
+      "userProvides": ["location", "checkinTime", "checkoutTime", "numAdults"],
+      "goal": { "tool": "reserve_lodging" },
+      "path": [
+        { "tool": "search_lodging", "args": { "location": "$user.location", "checkinTime": "$user.checkinTime", "checkoutTime": "$user.checkoutTime", "numAdults": "$user.numAdults" } },
+        { "tool": "reserve_lodging", "args": { "offerId": "$steps.0.items.0.offers.0.offerId" } }
+      ]
+    },
+    {
+      "id": "research-lodging",
+      "title": "Check a lodging's amenities, rules or reviews",
+      "prevalence": "high",
+      "userProvides": ["location"],
+      "goal": { "tool": "get_lodging" },
+      "path": [
+        { "tool": "search_lodging", "args": { "location": "$user.location" } },
+        { "tool": "get_lodging", "args": { "lodgingId": "$steps.0.items.0.lodgingId", "include": ["amenities", "policies", "reviews"] } }
+      ]
+    },
+    {
+      "id": "reserve-viewed-lodging",
+      "title": "Pick a room at the lodging on screen and reserve it",
+      "description": "lodgingId comes from the page (common#get_current_page) or conversation; get_lodging lists every offer for the dates.",
+      "prevalence": "medium",
+      "userProvides": ["lodgingId", "checkinTime", "checkoutTime"],
+      "goal": { "tool": "reserve_lodging" },
+      "path": [
+        { "tool": "get_lodging", "args": { "lodgingId": "$user.lodgingId", "checkinTime": "$user.checkinTime", "checkoutTime": "$user.checkoutTime", "include": ["offers"] } },
+        { "tool": "reserve_lodging", "args": { "offerId": "$steps.0.lodging.offers.1.offerId" } }
+      ]
+    },
+    {
+      "id": "save-lodging",
+      "title": "Save a place to a wishlist",
+      "prevalence": "medium",
+      "userProvides": ["location"],
+      "goal": { "tool": "save_lodging" },
+      "path": [
+        { "tool": "search_lodging", "args": { "location": "$user.location" } },
+        { "tool": "save_lodging", "args": { "lodgingId": "$steps.0.items.1.lodgingId" } }
+      ]
+    },
+    {
+      "id": "view-upcoming-stays",
+      "title": "See my upcoming stays",
+      "description": "ReservationSummary carries dates, price and free-cancellation deadline, so one call answers it.",
+      "prevalence": "high",
+      "userProvides": [],
+      "path": [{ "tool": "list_reservations", "args": { "timeframe": "upcoming", "reservationType": "LodgingReservation" } }]
+    },
+    {
+      "id": "change-stay-dates",
+      "title": "Change the dates of a stay",
+      "prevalence": "medium",
+      "userProvides": ["query", "checkoutTime"],
+      "goal": { "tool": "update_reservation" },
+      "path": [
+        { "tool": "list_reservations", "args": { "reservationType": "LodgingReservation", "query": "$user.query" } },
+        { "tool": "update_reservation", "args": { "reservationId": "$steps.0.reservations.0.reservationId", "checkoutTime": "$user.checkoutTime" } }
+      ]
+    },
+    {
+      "id": "cancel-stay",
+      "title": "Cancel a stay",
+      "prevalence": "medium",
+      "userProvides": ["query"],
+      "goal": { "tool": "cancel_reservation" },
+      "path": [
+        { "tool": "list_reservations", "args": { "reservationType": "LodgingReservation", "query": "$user.query" } },
+        { "tool": "cancel_reservation", "args": { "reservationId": "$steps.0.reservations.0.reservationId" } }
+      ]
+    },
+    {
+      "id": "message-host",
+      "title": "Tell the host something about my stay",
+      "prevalence": "medium",
+      "userProvides": ["query", "text"],
+      "goal": { "tool": "send_message" },
+      "path": [
+        { "tool": "list_reservations", "args": { "reservationType": "LodgingReservation", "query": "$user.query" } },
+        { "tool": "send_message", "args": { "reservationId": "$steps.0.reservations.0.reservationId", "text": "$user.text" } }
+      ]
+    },
+    {
+      "id": "get-checkin-instructions",
+      "title": "Get check-in instructions by confirmation number",
+      "prevalence": "low",
+      "userProvides": ["reservationId"],
+      "path": [{ "tool": "get_reservation", "args": { "reservationId": "$user.reservationId" } }]
+    }
+  ]
+}

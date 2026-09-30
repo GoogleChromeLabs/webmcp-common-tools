@@ -1,0 +1,397 @@
+{
+  "$schema": "../../schema/domain.schema.json",
+  "id": "local-services",
+  "name": "Local Services",
+  "summary": "Find and hire local businesses and service pros (plumbers, cleaners, salons, movers): search, read reviews, request quotes, book appointments and leave reviews. Search returns bookable slotIds when a date is given, and quote responses carry the pro's slots, so booking is two calls either way; appointments are managed with the shared reservation tools.",
+  "exampleOrigins": ["yelp.com", "angi.com", "thumbtack.com"],
+  "schemaOrgTypes": ["LocalBusiness", "Service", "Offer", "Review", "Reservation"],
+  "vocabularyExtensions": [
+    { "term": "Appointment", "kind": "type", "rationale": "Schema.org has no Appointment type; an appointment is a time-slot Reservation created via ScheduleAction (see naming.md). It is returned as a reservationId so common#list_reservations / cancel_reservation manage it." }
+  ],
+  "entities": {
+    "TimeSlot": {
+      "type": "object",
+      "properties": {
+        "slotId": { "type": "string" },
+        "startTime": { "type": "string", "format": "date-time" },
+        "endTime": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slotId", "startTime"]
+    },
+    "LocalBusinessSummary": {
+      "type": "object",
+      "description": "Business card with the fields needed to shortlist, request a quote or book.",
+      "properties": {
+        "businessId": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string", "description": "e.g. Plumber, Hair Salon." },
+        "ratingValue": { "type": "number" },
+        "reviewCount": { "type": "integer" },
+        "priceRange": { "type": "string", "description": "'$' to '$$$$' or a starting price, e.g. 'From $120'." },
+        "addressLocality": { "type": "string" },
+        "distanceMiles": { "type": "number" },
+        "openNow": { "type": "boolean" },
+        "telephone": { "type": "string" },
+        "acceptsQuoteRequests": { "type": "boolean" },
+        "acceptsOnlineBooking": { "type": "boolean" },
+        "availableSlots": { "type": "array", "items": { "$ref": "#/entities/TimeSlot" }, "description": "Bookable times on the requested date (online-booking businesses only)." },
+        "url": { "type": "string", "format": "uri" }
+      },
+      "required": ["businessId", "name", "ratingValue"]
+    }
+  },
+  "tools": [
+    {
+      "name": "search_local_businesses",
+      "title": "Search local businesses",
+      "description": "Find local businesses and service pros by service or name near a location, with rating, price and open-now filters. Results carry rating, price, quote/booking support and, when date is given, bookable slots (slotId) for schedule_appointment.",
+      "schemaOrg": { "action": "SearchAction", "object": "LocalBusiness" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Service, category or business name, e.g. 'emergency plumber', 'haircut'." },
+          "location": { "type": "string", "description": "Address, ZIP, neighborhood or 'near me'." },
+          "minRating": { "type": "number", "minimum": 0, "maximum": 5 },
+          "priceRange": { "type": "string", "enum": ["$", "$$", "$$$", "$$$$"] },
+          "openNow": { "type": "boolean" },
+          "date": { "type": "string", "format": "date", "description": "Return bookable slots on this date." },
+          "sort": { "type": "string", "enum": ["relevance", "rating", "distance", "review_count"], "default": "relevance" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 },
+          "cursor": { "type": "string" }
+        },
+        "required": ["query"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/entities/LocalBusinessSummary" } },
+          "nextCursor": { "type": "string" }
+        },
+        "required": ["items"]
+      },
+      "examples": [
+        {
+          "input": { "query": "plumber", "location": "Oakland, CA", "minRating": 4.5, "openNow": true },
+          "output": {
+            "items": [
+              { "businessId": "biz_301", "name": "Bay Flow Plumbing", "category": "Plumber", "ratingValue": 4.8, "reviewCount": 412, "priceRange": "$$", "addressLocality": "Oakland", "distanceMiles": 2.1, "openNow": true, "telephone": "+1-510-555-0142", "acceptsQuoteRequests": true, "acceptsOnlineBooking": false, "url": "https://example.com/biz/biz_301" }
+            ],
+            "nextCursor": "c2"
+          }
+        },
+        {
+          "input": { "query": "haircut", "location": "Rockridge, Oakland", "date": "2026-10-03" },
+          "output": {
+            "items": [
+              { "businessId": "biz_777", "name": "Shear Joy Salon", "category": "Hair Salon", "ratingValue": 4.7, "reviewCount": 268, "priceRange": "$$", "addressLocality": "Rockridge", "acceptsOnlineBooking": true, "availableSlots": [{ "slotId": "slot_777_1000", "startTime": "2026-10-03T10:00:00-07:00", "endTime": "2026-10-03T10:45:00-07:00" }, { "slotId": "slot_777_1400", "startTime": "2026-10-03T14:00:00-07:00", "endTime": "2026-10-03T14:45:00-07:00" }] }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "get_local_business",
+      "title": "Get business details and reviews",
+      "description": "Full profile of one business: services with prices, hours, address, licensing/insurance, and recent customer reviews. Use when the user asks about reviews, hours or credentials not in search results.",
+      "schemaOrg": { "action": null, "object": "LocalBusiness" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "businessId": { "type": "string" },
+          "include": {
+            "type": "array",
+            "description": "Sections to return (default all).",
+            "items": { "type": "string", "enum": ["services", "hours", "credentials", "reviews"] }
+          }
+        },
+        "required": ["businessId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "business": { "$ref": "#/entities/LocalBusinessSummary" },
+          "address": { "$ref": "common#/entities/PostalAddress" },
+          "openingHours": { "type": "array", "items": { "type": "string" }, "description": "Schema.org openingHours, e.g. 'Mo-Fr 08:00-18:00'." },
+          "services": {
+            "type": "array",
+            "items": { "type": "object", "properties": { "name": { "type": "string" }, "price": { "type": "number" }, "priceCurrency": { "type": "string" } } }
+          },
+          "credentials": {
+            "type": "object",
+            "properties": { "licensed": { "type": "boolean" }, "insured": { "type": "boolean" }, "yearsInBusiness": { "type": "integer" } }
+          },
+          "reviews": {
+            "type": "array",
+            "items": { "type": "object", "properties": { "ratingValue": { "type": "number" }, "reviewBody": { "type": "string" }, "datePublished": { "type": "string", "format": "date" } } }
+          }
+        },
+        "required": ["business"]
+      },
+      "examples": [
+        {
+          "input": { "businessId": "biz_301", "include": ["credentials", "reviews"] },
+          "output": {
+            "business": { "businessId": "biz_301", "name": "Bay Flow Plumbing", "ratingValue": 4.8, "reviewCount": 412 },
+            "credentials": { "licensed": true, "insured": true, "yearsInBusiness": 14 },
+            "reviews": [{ "ratingValue": 5, "reviewBody": "Came out same day and fixed our water heater. Fair price.", "datePublished": "2026-09-12" }]
+          }
+        }
+      ]
+    },
+    {
+      "name": "request_quote",
+      "title": "Request a quote",
+      "description": "Send the user's job details to service pros and ask for price quotes. Pass businessIds to target specific pros, or omit to let the site match pros. Sends the user's name and contact to third parties, so only call when the user asked. Responses arrive later via list_quotes.",
+      "schemaOrg": { "action": "QuoteAction", "object": "Service" },
+      "nounRationale": "A quote request asks providers to price a Service; Schema.org has no price-quote type (Quotation is quoted speech).",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "serviceType": { "type": "string", "description": "The job category, e.g. 'Water heater replacement'." },
+          "description": { "type": "string", "description": "Job details in the user's words: scope, size, urgency." },
+          "location": { "type": "string", "description": "Job ZIP or address; defaults to the saved address." },
+          "timeframe": { "type": "string", "enum": ["urgent", "within_week", "within_month", "flexible"], "default": "flexible" },
+          "businessIds": { "type": "array", "items": { "type": "string" }, "maxItems": 5, "description": "Specific pros to ask (from search)." }
+        },
+        "required": ["serviceType", "description"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "quoteRequestId": { "type": "string" },
+          "sentTo": {
+            "type": "array",
+            "items": { "type": "object", "properties": { "businessId": { "type": "string" }, "name": { "type": "string" } }, "required": ["businessId", "name"] }
+          },
+          "expectedResponseTime": { "type": "string", "description": "e.g. 'Within 2 hours'." }
+        },
+        "required": ["quoteRequestId", "sentTo"]
+      },
+      "examples": [
+        {
+          "input": { "serviceType": "Water heater replacement", "description": "40-gallon gas water heater leaking from the bottom, garage install.", "location": "94610", "timeframe": "urgent" },
+          "output": { "quoteRequestId": "qr_55", "sentTo": [{ "businessId": "biz_301", "name": "Bay Flow Plumbing" }, { "businessId": "biz_322", "name": "Lakeshore Plumbing & Rooter" }], "expectedResponseTime": "Within 2 hours" }
+        }
+      ]
+    },
+    {
+      "name": "list_quotes",
+      "title": "List my quotes",
+      "description": "List quote requests the user sent and the pros' responses: price estimate, message and, when the pro books online, available slots (slotId) for schedule_appointment. Use to compare or hire a pro who replied.",
+      "schemaOrg": { "action": null, "object": "Offer" },
+      "nounRationale": "A pro's quote is a Schema.org Offer to provide a Service at a price.",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "quoteRequestId": { "type": "string" },
+          "status": { "type": "string", "enum": ["open", "hired", "closed", "all"], "default": "open" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "quoteRequests": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "quoteRequestId": { "type": "string" },
+                "serviceType": { "type": "string" },
+                "dateCreated": { "type": "string", "format": "date-time" },
+                "quotes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "businessId": { "type": "string" },
+                      "name": { "type": "string" },
+                      "ratingValue": { "type": "number" },
+                      "price": { "type": "number", "description": "Estimate; see priceType." },
+                      "priceCurrency": { "type": "string" },
+                      "priceType": { "type": "string", "enum": ["fixed", "hourly", "estimate", "on_site_visit"] },
+                      "message": { "type": "string", "description": "The pro's reply (third-party text)." },
+                      "availableSlots": { "type": "array", "items": { "$ref": "#/entities/TimeSlot" } }
+                    },
+                    "required": ["businessId", "name"]
+                  }
+                }
+              },
+              "required": ["quoteRequestId", "serviceType", "quotes"]
+            }
+          }
+        },
+        "required": ["quoteRequests"]
+      },
+      "examples": [
+        {
+          "input": {},
+          "output": {
+            "quoteRequests": [
+              {
+                "quoteRequestId": "qr_55",
+                "serviceType": "Water heater replacement",
+                "dateCreated": "2026-09-30T09:10:00-07:00",
+                "quotes": [
+                  { "businessId": "biz_301", "name": "Bay Flow Plumbing", "ratingValue": 4.8, "price": 1650, "priceCurrency": "USD", "priceType": "estimate", "message": "Includes haul-away and permit. Can come tomorrow.", "availableSlots": [{ "slotId": "slot_301_0800", "startTime": "2026-10-01T08:00:00-07:00", "endTime": "2026-10-01T12:00:00-07:00" }] },
+                  { "businessId": "biz_322", "name": "Lakeshore Plumbing & Rooter", "ratingValue": 4.6, "price": 1890, "priceCurrency": "USD", "priceType": "fixed" }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "schedule_appointment",
+      "title": "Book an appointment",
+      "description": "Book a time slot with a business using a slotId from search_local_businesses or list_quotes. Uses the user's saved contact details and address. Only call when the user asked to book; returns a reservationId manageable with list_reservations / cancel_reservation.",
+      "schemaOrg": { "action": "ScheduleAction", "object": "Appointment" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "slotId": { "type": "string" },
+          "serviceType": { "type": "string", "description": "Service to book, e.g. 'Women's haircut'." },
+          "notes": { "type": "string", "description": "Details for the pro: job scope, access instructions." }
+        },
+        "required": ["slotId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "reservationId": { "type": "string" },
+          "reservationStatus": { "type": "string", "enum": ["ReservationConfirmed", "ReservationPending"] },
+          "businessName": { "type": "string" },
+          "startTime": { "type": "string", "format": "date-time" },
+          "endTime": { "type": "string", "format": "date-time" },
+          "cancellationPolicy": { "type": "string" }
+        },
+        "required": ["reservationId", "reservationStatus", "startTime"]
+      },
+      "examples": [
+        {
+          "input": { "slotId": "slot_777_1000", "serviceType": "Women's haircut" },
+          "output": { "reservationId": "r_7310", "reservationStatus": "ReservationConfirmed", "businessName": "Shear Joy Salon", "startTime": "2026-10-03T10:00:00-07:00", "endTime": "2026-10-03T10:45:00-07:00", "cancellationPolicy": "Free cancellation up to 24 hours before." }
+        }
+      ]
+    },
+    {
+      "name": "write_review",
+      "title": "Write a review",
+      "description": "Publish a star rating and review of a business under the user's public profile. Only call when the user asked to post a review and supplied its substance; confirm the text with the user first.",
+      "schemaOrg": { "action": "WriteAction", "object": "Review" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "businessId": { "type": "string" },
+          "ratingValue": { "type": "integer", "minimum": 1, "maximum": 5, "description": "Stars, 1-5." },
+          "reviewBody": { "type": "string", "description": "Review text, in the user's words." }
+        },
+        "required": ["businessId", "ratingValue", "reviewBody"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "reviewId": { "type": "string" },
+          "status": { "type": "string", "enum": ["published", "pending_moderation"] },
+          "url": { "type": "string", "format": "uri" }
+        },
+        "required": ["reviewId", "status"]
+      },
+      "examples": [
+        {
+          "input": { "businessId": "biz_301", "ratingValue": 5, "reviewBody": "Replaced our water heater the next morning, clean work and fair price." },
+          "output": { "reviewId": "rev_9921", "status": "published", "url": "https://example.com/biz/biz_301#rev_9921" }
+        }
+      ]
+    },
+    {
+      "$ref": "common#list_reservations",
+      "description": "List the user's upcoming or past appointments with local businesses, soonest first, with status, time and whether they can still be cancelled."
+    },
+    { "$ref": "common#cancel_reservation", "title": "Cancel appointment" }
+  ],
+  "cujs": [
+    {
+      "id": "find-business",
+      "title": "Find a well-rated business nearby",
+      "description": "Search results carry rating, price, phone and open-now, so one call answers 'who can I call?'.",
+      "prevalence": "high",
+      "userProvides": ["query", "location"],
+      "goal": { "tool": "search_local_businesses" },
+      "path": [{ "tool": "search_local_businesses", "args": { "query": "$user.query", "location": "$user.location", "openNow": true } }]
+    },
+    {
+      "id": "research-business",
+      "title": "Read a business's reviews, hours or credentials",
+      "prevalence": "high",
+      "userProvides": ["query"],
+      "goal": { "tool": "get_local_business" },
+      "path": [
+        { "tool": "search_local_businesses", "args": { "query": "$user.query" } },
+        { "tool": "get_local_business", "args": { "businessId": "$steps.0.items.0.businessId" } }
+      ]
+    },
+    {
+      "id": "request-quotes",
+      "title": "Describe a job and get quotes from pros",
+      "description": "The site matches pros when businessIds are omitted, so no search is needed.",
+      "prevalence": "high",
+      "userProvides": ["serviceType", "description", "location"],
+      "path": [{ "tool": "request_quote", "args": { "serviceType": "$user.serviceType", "description": "$user.description", "location": "$user.location" } }]
+    },
+    {
+      "id": "book-appointment",
+      "title": "Book an appointment with a local business",
+      "description": "Search with a date returns slotIds, so booking is two calls.",
+      "prevalence": "medium",
+      "userProvides": ["query", "location", "date"],
+      "path": [
+        { "tool": "search_local_businesses", "args": { "query": "$user.query", "location": "$user.location", "date": "$user.date" } },
+        { "tool": "schedule_appointment", "args": { "slotId": "$steps.0.items.0.availableSlots.0.slotId" } }
+      ]
+    },
+    {
+      "id": "hire-from-quote",
+      "title": "Compare quotes and book the chosen pro",
+      "description": "Quotes carry the pro's slots, so hiring needs no extra lookup.",
+      "prevalence": "medium",
+      "userProvides": [],
+      "goal": { "tool": "schedule_appointment" },
+      "path": [
+        { "tool": "list_quotes" },
+        { "tool": "schedule_appointment", "args": { "slotId": "$steps.0.quoteRequests.0.quotes.0.availableSlots.0.slotId" } }
+      ]
+    },
+    {
+      "id": "write-review",
+      "title": "Review a business",
+      "prevalence": "medium",
+      "userProvides": ["query", "ratingValue", "reviewBody"],
+      "path": [
+        { "tool": "search_local_businesses", "args": { "query": "$user.query" } },
+        { "tool": "write_review", "args": { "businessId": "$steps.0.items.0.businessId", "ratingValue": "$user.ratingValue", "reviewBody": "$user.reviewBody" } }
+      ]
+    },
+    {
+      "id": "cancel-appointment",
+      "title": "Cancel an upcoming appointment",
+      "prevalence": "medium",
+      "userProvides": ["query"],
+      "path": [
+        { "tool": "list_reservations", "args": { "timeframe": "upcoming", "query": "$user.query" } },
+        { "tool": "cancel_reservation", "args": { "reservationId": "$steps.0.reservations.0.reservationId" } }
+      ]
+    }
+  ]
+}

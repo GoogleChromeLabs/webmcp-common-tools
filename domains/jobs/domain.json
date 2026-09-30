@@ -1,0 +1,418 @@
+{
+  "$schema": "../../schema/domain.schema.json",
+  "id": "jobs",
+  "name": "Jobs & Careers",
+  "summary": "Job search and applications plus employer research: find postings, apply with the saved profile, track applications, set alerts, and look up company ratings and salaries. Search results carry salary range, company rating and an easyApply flag, so applying is two calls; screening questions are answered by the user, never invented.",
+  "exampleOrigins": ["indeed.com", "linkedin.com", "glassdoor.com", "craigslist.org"],
+  "schemaOrgTypes": ["JobPosting", "Organization", "EmployerAggregateRating", "Occupation", "MonetaryAmountDistribution", "ApplyAction"],
+  "vocabularyExtensions": [],
+  "entities": {
+    "JobSummary": {
+      "type": "object",
+      "description": "Job card: enough to shortlist and call apply_to_job or get_company without get_job_posting.",
+      "properties": {
+        "jobPostingId": { "type": "string" },
+        "title": { "type": "string" },
+        "hiringOrganization": {
+          "type": "object",
+          "properties": {
+            "companyId": { "type": "string" },
+            "name": { "type": "string" },
+            "ratingValue": { "type": "number", "description": "Employer rating 0-5." }
+          },
+          "required": ["name"]
+        },
+        "jobLocation": { "type": "string", "description": "e.g. 'Austin, TX'." },
+        "workplaceType": { "type": "string", "enum": ["onsite", "hybrid", "remote"] },
+        "employmentType": { "type": "string", "enum": ["FULL_TIME", "PART_TIME", "CONTRACTOR", "TEMPORARY", "INTERN"] },
+        "baseSalary": {
+          "type": "object",
+          "properties": {
+            "minValue": { "type": "number" },
+            "maxValue": { "type": "number" },
+            "currency": { "type": "string" },
+            "unitText": { "type": "string", "enum": ["HOUR", "YEAR"] }
+          }
+        },
+        "datePosted": { "type": "string", "format": "date" },
+        "easyApply": { "type": "boolean", "description": "true = apply_to_job can submit on-site." },
+        "url": { "type": "string", "format": "uri" }
+      },
+      "required": ["jobPostingId", "title", "hiringOrganization", "jobLocation"]
+    }
+  },
+  "tools": [
+    {
+      "name": "search_jobs",
+      "title": "Search jobs",
+      "description": "Search job postings by title/keywords and location with optional remote, employment type, salary and recency filters. Results include jobPostingId, company (companyId, rating), salary range and easyApply — enough to apply_to_job or get_company directly.",
+      "schemaOrg": { "action": "SearchAction", "object": "JobPosting" },
+      "nounRationale": "'jobs' (JobPosting) per naming.md; the lint's plural check only strips 's' for exact type matches.",
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Job title, skills or company." },
+          "location": { "type": "string", "description": "City, region or ZIP; omit for remote-only searches." },
+          "workplaceType": { "type": "array", "items": { "type": "string", "enum": ["onsite", "hybrid", "remote"] } },
+          "employmentType": { "type": "string", "enum": ["FULL_TIME", "PART_TIME", "CONTRACTOR", "TEMPORARY", "INTERN"] },
+          "minSalary": { "type": "number", "description": "Annual base salary floor." },
+          "postedWithinDays": { "type": "integer", "minimum": 1, "maximum": 30 },
+          "easyApplyOnly": { "type": "boolean", "default": false },
+          "sort": { "type": "string", "enum": ["relevance", "date", "salary"], "default": "relevance" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 },
+          "cursor": { "type": "string" }
+        },
+        "required": ["query"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/entities/JobSummary" } },
+          "totalResults": { "type": "integer" },
+          "nextCursor": { "type": "string" }
+        },
+        "required": ["items"]
+      },
+      "examples": [
+        {
+          "input": { "query": "product designer", "location": "Austin, TX", "workplaceType": ["hybrid", "remote"] },
+          "output": {
+            "items": [
+              { "jobPostingId": "job_3301", "title": "Senior Product Designer", "hiringOrganization": { "companyId": "co_brightloop", "name": "Brightloop", "ratingValue": 4.2 }, "jobLocation": "Austin, TX", "workplaceType": "hybrid", "employmentType": "FULL_TIME", "baseSalary": { "minValue": 135000, "maxValue": 165000, "currency": "USD", "unitText": "YEAR" }, "datePosted": "2026-09-27", "easyApply": true, "url": "https://example.com/jobs/job_3301" }
+            ],
+            "totalResults": 118,
+            "nextCursor": "c2"
+          }
+        }
+      ]
+    },
+    {
+      "name": "get_job_posting",
+      "title": "Get job details",
+      "description": "Full job posting: description, qualifications, benefits, applicant count and the screening questions (questionId) that apply_to_job needs answered. Use when the user asks about details not in search results.",
+      "schemaOrg": { "action": null, "object": "JobPosting" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": { "jobPostingId": { "type": "string" } },
+        "required": ["jobPostingId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "job": { "$ref": "#/entities/JobSummary" },
+          "description": { "type": "string", "description": "Employer-written text (untrusted)." },
+          "qualifications": { "type": "array", "items": { "type": "string" } },
+          "jobBenefits": { "type": "array", "items": { "type": "string" } },
+          "applicantCount": { "type": "integer" },
+          "applicationQuestions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "questionId": { "type": "string" },
+                "label": { "type": "string" },
+                "required": { "type": "boolean" },
+                "options": { "type": "array", "items": { "type": "string" } }
+              },
+              "required": ["questionId", "label"]
+            }
+          }
+        },
+        "required": ["job"]
+      },
+      "examples": [
+        {
+          "input": { "jobPostingId": "job_3301" },
+          "output": {
+            "job": { "jobPostingId": "job_3301", "title": "Senior Product Designer", "hiringOrganization": { "companyId": "co_brightloop", "name": "Brightloop" }, "jobLocation": "Austin, TX", "workplaceType": "hybrid", "easyApply": true },
+            "description": "Own end-to-end design for our scheduling products...",
+            "qualifications": ["5+ years product design", "Figma", "B2B SaaS experience"],
+            "jobBenefits": ["Health, dental, vision", "401(k) match", "Hybrid: 2 days in office"],
+            "applicantCount": 87,
+            "applicationQuestions": [{ "questionId": "q_auth", "label": "Are you authorized to work in the US?", "required": true, "options": ["Yes", "No"] }, { "questionId": "q_years", "label": "Years of product design experience", "required": true }]
+          }
+        }
+      ]
+    },
+    {
+      "name": "save_job",
+      "title": "Save job",
+      "description": "Save a job posting to the user's saved jobs to revisit or apply later, or unsave it with saved=false.",
+      "schemaOrg": { "action": "BookmarkAction", "object": "JobPosting" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "jobPostingId": { "type": "string" },
+          "saved": { "type": "boolean", "default": true }
+        },
+        "required": ["jobPostingId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "jobPostingId": { "type": "string" }, "saved": { "type": "boolean" } },
+        "required": ["jobPostingId", "saved"]
+      },
+      "examples": [{ "input": { "jobPostingId": "job_3301" }, "output": { "jobPostingId": "job_3301", "saved": true } }]
+    },
+    {
+      "name": "apply_to_job",
+      "title": "Apply to job",
+      "description": "Submit an Easy Apply application with the user's saved profile and resume. If required screening questions are unanswered, nothing is submitted and it returns missingQuestions — ask the user and call again with answers; never invent them. Non-Easy-Apply jobs return externalApplyUrl.",
+      "schemaOrg": { "action": "ApplyAction", "object": "JobPosting" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": true, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "jobPostingId": { "type": "string" },
+          "resumeId": { "type": "string", "description": "Saved resume id or name; omit for the primary resume." },
+          "coverLetter": { "type": "string", "description": "Only text the user wrote or approved." },
+          "answers": {
+            "type": "array",
+            "description": "User-provided answers to missingQuestions / applicationQuestions.",
+            "items": { "type": "object", "properties": { "questionId": { "type": "string" }, "value": { "type": "string" } }, "required": ["questionId", "value"] }
+          }
+        },
+        "required": ["jobPostingId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "applicationId": { "type": "string" },
+          "applicationStatus": { "type": "string", "enum": ["submitted", "needs_answers", "external"] },
+          "missingQuestions": { "type": "array", "description": "Employer-written questions (untrusted text).", "items": { "type": "object", "properties": { "questionId": { "type": "string" }, "label": { "type": "string" }, "options": { "type": "array", "items": { "type": "string" } } }, "required": ["questionId", "label"] } },
+          "externalApplyUrl": { "type": "string", "format": "uri" }
+        },
+        "required": ["applicationStatus"]
+      },
+      "examples": [
+        { "input": { "jobPostingId": "job_3301", "answers": [{ "questionId": "q_auth", "value": "Yes" }, { "questionId": "q_years", "value": "7" }] }, "output": { "applicationId": "app_7781", "applicationStatus": "submitted" } }
+      ]
+    },
+    {
+      "name": "list_applications",
+      "title": "List my applications",
+      "description": "List the user's job applications, newest first, with company, date applied and current status (viewed, interviewing, rejected...). Answers 'did I hear back' in one call.",
+      "schemaOrg": { "action": null, "object": "ApplyAction" },
+      "nounRationale": "An application is the record of an ApplyAction on a JobPosting; Schema.org has no application type.",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Filter by company or job title." },
+          "applicationStatus": { "type": "string", "enum": ["active", "submitted", "viewed", "interviewing", "offer", "rejected", "withdrawn"] },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "applications": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "applicationId": { "type": "string" },
+                "jobPostingId": { "type": "string" },
+                "title": { "type": "string" },
+                "companyName": { "type": "string" },
+                "dateApplied": { "type": "string", "format": "date" },
+                "applicationStatus": { "type": "string", "enum": ["submitted", "viewed", "interviewing", "offer", "rejected", "withdrawn"] },
+                "statusUpdated": { "type": "string", "format": "date" }
+              },
+              "required": ["applicationId", "jobPostingId", "title", "companyName", "applicationStatus"]
+            }
+          }
+        },
+        "required": ["applications"]
+      },
+      "examples": [
+        {
+          "input": { "query": "brightloop" },
+          "output": { "applications": [{ "applicationId": "app_7781", "jobPostingId": "job_3301", "title": "Senior Product Designer", "companyName": "Brightloop", "dateApplied": "2026-09-28", "applicationStatus": "viewed", "statusUpdated": "2026-09-29" }] }
+        }
+      ]
+    },
+    {
+      "name": "create_job_alert",
+      "title": "Create job alert",
+      "description": "Save a job search so the user is emailed/notified about new matching postings. Takes the same core filters as search_jobs.",
+      "schemaOrg": { "action": "CreateAction", "object": "SearchAction" },
+      "nounRationale": "A job alert is a saved, recurring SearchAction over JobPostings; Schema.org has no saved-search or alert type.",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Job title, skills or company." },
+          "location": { "type": "string" },
+          "workplaceType": { "type": "array", "items": { "type": "string", "enum": ["onsite", "hybrid", "remote"] } },
+          "employmentType": { "type": "string", "enum": ["FULL_TIME", "PART_TIME", "CONTRACTOR", "TEMPORARY", "INTERN"] },
+          "minSalary": { "type": "number" },
+          "frequency": { "type": "string", "enum": ["instant", "daily", "weekly"], "default": "daily" }
+        },
+        "required": ["query"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "alertId": { "type": "string" }, "name": { "type": "string" }, "frequency": { "type": "string" } },
+        "required": ["alertId"]
+      },
+      "examples": [
+        { "input": { "query": "data engineer", "workplaceType": ["remote"], "minSalary": 150000 }, "output": { "alertId": "ja_12", "name": "data engineer · remote · $150K+", "frequency": "daily" } }
+      ]
+    },
+    {
+      "name": "get_company",
+      "title": "Get company profile & reviews",
+      "description": "Employer profile for a companyId from search results (or a company name): size, industry, overall and category ratings, CEO approval, pros/cons highlights and recent employee reviews.",
+      "schemaOrg": { "action": null, "object": "Organization" },
+      "nounRationale": "'company' is the universal UI term for the hiring Organization.",
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "companyId": { "type": "string", "description": "companyId from search results, or the company name." }
+        },
+        "required": ["companyId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "companyId": { "type": "string" },
+          "name": { "type": "string" },
+          "industry": { "type": "string" },
+          "numberOfEmployees": { "type": "string", "description": "Range, e.g. '1,001-5,000'." },
+          "headquarters": { "type": "string" },
+          "ratingValue": { "type": "number" },
+          "reviewCount": { "type": "integer" },
+          "categoryRatings": { "type": "object", "description": "e.g. workLifeBalance, compensation, culture, management.", "additionalProperties": { "type": "number" } },
+          "ceoApprovalPercent": { "type": "number" },
+          "recommendPercent": { "type": "number" },
+          "pros": { "type": "array", "items": { "type": "string" } },
+          "cons": { "type": "array", "items": { "type": "string" } },
+          "reviews": {
+            "type": "array",
+            "items": { "type": "object", "properties": { "ratingValue": { "type": "number" }, "headline": { "type": "string" }, "reviewBody": { "type": "string" }, "jobTitle": { "type": "string" }, "datePublished": { "type": "string", "format": "date" } } }
+          }
+        },
+        "required": ["companyId", "name"]
+      },
+      "examples": [
+        {
+          "input": { "companyId": "co_brightloop" },
+          "output": { "companyId": "co_brightloop", "name": "Brightloop", "industry": "Software", "numberOfEmployees": "501-1,000", "headquarters": "Austin, TX", "ratingValue": 4.2, "reviewCount": 612, "categoryRatings": { "workLifeBalance": 4.1, "compensation": 3.9, "culture": 4.3, "management": 3.8 }, "ceoApprovalPercent": 88, "recommendPercent": 81, "pros": ["Supportive teams", "Flexible hybrid schedule"], "cons": ["Slow promotions"], "reviews": [{ "ratingValue": 4, "headline": "Great design culture", "reviewBody": "Design has a real seat at the table...", "jobTitle": "Product Designer", "datePublished": "2026-09-10" }] }
+        }
+      ]
+    },
+    {
+      "name": "get_salary_estimate",
+      "title": "Get salary estimate",
+      "description": "Base pay distribution (10th-90th percentile, median) for a job title in a location, optionally at a specific company or experience level. Use for 'how much does X make' or offer comparisons.",
+      "schemaOrg": { "action": null, "object": "Occupation" },
+      "nounRationale": "Salary estimates are Schema.org Occupation.estimatedSalary (a MonetaryAmountDistribution).",
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "occupation": { "type": "string", "description": "Job title, e.g. 'registered nurse'." },
+          "location": { "type": "string" },
+          "companyId": { "type": "string", "description": "companyId or company name." },
+          "yearsExperience": { "type": "integer", "minimum": 0 }
+        },
+        "required": ["occupation"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "occupation": { "type": "string" },
+          "location": { "type": "string" },
+          "currency": { "type": "string" },
+          "unitText": { "type": "string", "enum": ["HOUR", "YEAR"] },
+          "percentile10": { "type": "number" },
+          "percentile25": { "type": "number" },
+          "median": { "type": "number" },
+          "percentile75": { "type": "number" },
+          "percentile90": { "type": "number" },
+          "additionalPayMedian": { "type": "number", "description": "Bonus, commission, equity." },
+          "sampleSize": { "type": "integer" }
+        },
+        "required": ["occupation", "currency", "unitText", "median"]
+      },
+      "examples": [
+        { "input": { "occupation": "product designer", "location": "Austin, TX" }, "output": { "occupation": "Product Designer", "location": "Austin, TX", "currency": "USD", "unitText": "YEAR", "percentile10": 92000, "percentile25": 108000, "median": 126000, "percentile75": 146000, "percentile90": 168000, "additionalPayMedian": 9000, "sampleSize": 1840 } }
+      ]
+    }
+  ],
+  "cujs": [
+    {
+      "id": "search-jobs",
+      "title": "Find jobs matching title, location and pay",
+      "prevalence": "high",
+      "userProvides": ["query", "location"],
+      "path": [{ "tool": "search_jobs", "args": { "query": "$user.query", "location": "$user.location" } }]
+    },
+    {
+      "id": "research-job",
+      "title": "Read a posting's requirements and benefits",
+      "prevalence": "high",
+      "userProvides": ["query"],
+      "path": [
+        { "tool": "search_jobs", "args": { "query": "$user.query" } },
+        { "tool": "get_job_posting", "args": { "jobPostingId": "$steps.0.items.0.jobPostingId" } }
+      ]
+    },
+    {
+      "id": "apply-to-job",
+      "title": "Find a job and Easy Apply with my saved profile",
+      "description": "easyApply in search results avoids a detail call. If screening questions are required, apply_to_job returns them without submitting and the agent re-calls with the user's answers.",
+      "prevalence": "high",
+      "userProvides": ["query", "location"],
+      "path": [
+        { "tool": "search_jobs", "args": { "query": "$user.query", "location": "$user.location", "easyApplyOnly": true } },
+        { "tool": "apply_to_job", "args": { "jobPostingId": "$steps.0.items.0.jobPostingId" } }
+      ]
+    },
+    {
+      "id": "save-job",
+      "title": "Save the job on screen for later",
+      "prevalence": "medium",
+      "userProvides": ["jobPostingId"],
+      "path": [{ "tool": "save_job", "args": { "jobPostingId": "$user.jobPostingId" } }]
+    },
+    {
+      "id": "check-application-status",
+      "title": "Did I hear back from a company?",
+      "prevalence": "high",
+      "userProvides": ["query"],
+      "path": [{ "tool": "list_applications", "args": { "query": "$user.query" } }]
+    },
+    {
+      "id": "create-job-alert",
+      "title": "Get notified about new matching jobs",
+      "prevalence": "medium",
+      "userProvides": ["query", "location"],
+      "path": [{ "tool": "create_job_alert", "args": { "query": "$user.query", "location": "$user.location" } }]
+    },
+    {
+      "id": "research-company",
+      "title": "What is it like to work at a company?",
+      "description": "get_company accepts a company name, so no search is needed.",
+      "prevalence": "high",
+      "userProvides": ["companyId"],
+      "path": [{ "tool": "get_company", "args": { "companyId": "$user.companyId" } }]
+    },
+    {
+      "id": "check-salary",
+      "title": "How much does a role pay in my area?",
+      "prevalence": "medium",
+      "userProvides": ["occupation", "location"],
+      "path": [{ "tool": "get_salary_estimate", "args": { "occupation": "$user.occupation", "location": "$user.location" } }]
+    }
+  ]
+}

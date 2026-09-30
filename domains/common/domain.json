@@ -1,0 +1,384 @@
+{
+  "$schema": "../../schema/domain.schema.json",
+  "id": "common",
+  "name": "Common (cross-domain)",
+  "summary": "Tools almost every site can expose regardless of vertical: site and help search, current-page context, preferences, support, and a generic reservation lifecycle reused by lodging, dining, transportation and events.",
+  "exampleOrigins": ["amazon.com", "booking.com", "chase.com", "nytimes.com", "opentable.com"],
+  "schemaOrgTypes": ["WebSite", "WebPage", "Article", "Reservation", "ContactPoint", "PriceSpecification", "PostalAddress"],
+  "vocabularyExtensions": [],
+  "entities": {
+    "PriceSpecification": {
+      "type": "object",
+      "description": "A money amount. Schema.org PriceSpecification (price + priceCurrency).",
+      "properties": {
+        "price": { "type": "number" },
+        "priceCurrency": { "type": "string", "description": "ISO 4217 code, e.g. USD." }
+      },
+      "required": ["price", "priceCurrency"]
+    },
+    "PostalAddress": {
+      "type": "object",
+      "properties": {
+        "streetAddress": { "type": "string" },
+        "addressLocality": { "type": "string", "description": "City." },
+        "addressRegion": { "type": "string", "description": "State/province." },
+        "postalCode": { "type": "string" },
+        "addressCountry": { "type": "string", "description": "ISO 3166-1 alpha-2." }
+      }
+    },
+    "ToolError": {
+      "type": "object",
+      "description": "Standard error envelope returned instead of a result.",
+      "properties": {
+        "error": {
+          "type": "object",
+          "properties": {
+            "code": { "type": "string", "enum": ["NOT_FOUND", "INVALID_ARGUMENT", "AUTH_REQUIRED", "PERMISSION_DENIED", "OUT_OF_STOCK", "UNAVAILABLE", "CONFLICT", "RATE_LIMITED", "USER_ACTION_REQUIRED", "INTERNAL"] },
+            "message": { "type": "string" },
+            "retryable": { "type": "boolean" },
+            "field": { "type": "string", "description": "Offending input param, if any." }
+          },
+          "required": ["code", "message", "retryable"]
+        }
+      },
+      "required": ["error"]
+    },
+    "ReservationSummary": {
+      "type": "object",
+      "properties": {
+        "reservationId": { "type": "string" },
+        "reservationType": { "type": "string", "enum": ["LodgingReservation", "FoodEstablishmentReservation", "FlightReservation", "TrainReservation", "BusReservation", "RentalCarReservation", "TaxiReservation", "EventReservation", "Reservation"] },
+        "reservationStatus": { "type": "string", "enum": ["ReservationConfirmed", "ReservationPending", "ReservationHold", "ReservationCancelled"] },
+        "name": { "type": "string", "description": "What is reserved, e.g. hotel or restaurant name." },
+        "startTime": { "type": "string", "format": "date-time" },
+        "endTime": { "type": "string", "format": "date-time" },
+        "totalPrice": { "type": "number" },
+        "priceCurrency": { "type": "string" },
+        "cancellable": { "type": "boolean" },
+        "freeCancellationUntil": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reservationId", "reservationType", "reservationStatus", "name", "startTime"]
+    }
+  },
+  "tools": [
+    {
+      "name": "search_site",
+      "title": "Search this site",
+      "description": "Full-text search across this website's pages and content. Use only when no domain-specific search tool (e.g. search_products) fits the request.",
+      "schemaOrg": { "action": "SearchAction", "object": "WebSite" },
+      "nounRationale": "'site' is the user-facing word for WebSite.",
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Search terms." },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 20, "default": 5 }
+        },
+        "required": ["query"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string" },
+                "url": { "type": "string", "format": "uri" },
+                "snippet": { "type": "string" },
+                "pageType": { "type": "string", "description": "Schema.org type of the page's main entity, e.g. Product, Article." }
+              },
+              "required": ["name", "url"]
+            }
+          }
+        },
+        "required": ["results"]
+      },
+      "examples": [
+        {
+          "input": { "query": "gift cards" },
+          "output": { "results": [{ "name": "Gift Cards", "url": "https://example.com/gift-cards", "snippet": "Send a digital gift card instantly...", "pageType": "WebPage" }] }
+        }
+      ]
+    },
+    {
+      "name": "search_help_articles",
+      "title": "Search help center",
+      "description": "Search help, FAQ and policy articles (returns, shipping, cancellation, account). Returns the answer excerpt directly so a follow-up fetch is rarely needed.",
+      "schemaOrg": { "action": "SearchAction", "object": "Article" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "The user's question in natural language." },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 10, "default": 3 }
+        },
+        "required": ["query"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "articles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "articleId": { "type": "string" },
+                "headline": { "type": "string" },
+                "answerExcerpt": { "type": "string", "description": "The most relevant passage, <= 600 chars." },
+                "url": { "type": "string", "format": "uri" }
+              },
+              "required": ["articleId", "headline", "url"]
+            }
+          }
+        },
+        "required": ["articles"]
+      },
+      "examples": [
+        {
+          "input": { "query": "how long do I have to return shoes" },
+          "output": { "articles": [{ "articleId": "help_returns", "headline": "Return policy", "answerExcerpt": "Most items can be returned within 30 days of delivery...", "url": "https://example.com/help/returns" }] }
+        }
+      ]
+    },
+    {
+      "name": "get_current_page",
+      "title": "Get current page context",
+      "description": "Describe the page the user is viewing: its type and main entity (with id). Call first when the user says 'this', 'it' or 'here' instead of searching.",
+      "schemaOrg": { "action": null, "object": "WebPage" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": { "type": "object", "properties": {} },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "url": { "type": "string", "format": "uri" },
+          "name": { "type": "string", "description": "Page title." },
+          "pageType": { "type": "string", "description": "e.g. ProductPage, SearchResultsPage, CheckoutPage, ItemPage." },
+          "mainEntity": {
+            "type": "object",
+            "description": "The primary entity shown, using the domain's id param name (e.g. productId, lodgingId).",
+            "properties": {
+              "type": { "type": "string", "description": "Schema.org type, e.g. Product." },
+              "idParam": { "type": "string", "description": "Name of the id param other tools accept, e.g. productId." },
+              "id": { "type": "string" },
+              "name": { "type": "string" }
+            }
+          }
+        },
+        "required": ["url", "pageType"]
+      },
+      "examples": [
+        {
+          "input": {},
+          "output": { "url": "https://example.com/p/p_123", "name": "Trail Runner 3", "pageType": "ProductPage", "mainEntity": { "type": "Product", "idParam": "productId", "id": "p_123", "name": "Trail Runner 3" } }
+        }
+      ]
+    },
+    {
+      "name": "set_site_preferences",
+      "title": "Set site preferences",
+      "description": "Change display preferences for this site: language, currency, region or unit system. Only provided fields change.",
+      "schemaOrg": { "action": "UpdateAction", "object": "WebSite" },
+      "nounRationale": "Preferences apply to the WebSite experience.",
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "inLanguage": { "type": "string", "description": "BCP 47 tag, e.g. en-US." },
+          "priceCurrency": { "type": "string", "description": "ISO 4217 code." },
+          "addressCountry": { "type": "string", "description": "Shopping/content region, ISO 3166-1 alpha-2." },
+          "unitSystem": { "type": "string", "enum": ["metric", "imperial"] }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "inLanguage": { "type": "string" },
+          "priceCurrency": { "type": "string" },
+          "addressCountry": { "type": "string" },
+          "unitSystem": { "type": "string" }
+        }
+      },
+      "examples": [
+        { "input": { "priceCurrency": "EUR" }, "output": { "inLanguage": "en-US", "priceCurrency": "EUR", "addressCountry": "US", "unitSystem": "imperial" } }
+      ]
+    },
+    {
+      "name": "contact_support",
+      "title": "Contact support",
+      "description": "Open a support conversation or case about a topic, optionally linked to an order or reservation. Returns the channel and expected wait. Does not send anything to third parties.",
+      "schemaOrg": { "action": "CommunicateAction", "object": "ContactPoint" },
+      "nounRationale": "'support' is the universal UI label for the site's customer-service ContactPoint.",
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "topic": { "type": "string", "enum": ["order", "reservation", "billing", "account", "technical", "other"] },
+          "message": { "type": "string", "description": "The user's issue in their own words." },
+          "orderId": { "type": "string" },
+          "reservationId": { "type": "string" },
+          "channel": { "type": "string", "enum": ["chat", "callback", "email"], "default": "chat" }
+        },
+        "required": ["topic"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": { "type": "string" },
+          "channel": { "type": "string" },
+          "estimatedWaitMinutes": { "type": "integer" },
+          "url": { "type": "string", "format": "uri" }
+        },
+        "required": ["caseId", "channel"]
+      },
+      "examples": [
+        { "input": { "topic": "order", "orderId": "o_789", "message": "Package arrived damaged" }, "output": { "caseId": "case_555", "channel": "chat", "estimatedWaitMinutes": 3, "url": "https://example.com/support/case_555" } }
+      ]
+    },
+    {
+      "name": "list_reservations",
+      "title": "List my reservations",
+      "description": "List the signed-in user's reservations (stays, tables, flights, tickets, rentals), soonest first. Each item includes status, times, price and whether it can still be cancelled for free.",
+      "schemaOrg": { "action": null, "object": "Reservation" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "timeframe": { "type": "string", "enum": ["upcoming", "past", "all"], "default": "upcoming" },
+          "reservationType": { "type": "string", "enum": ["LodgingReservation", "FoodEstablishmentReservation", "FlightReservation", "TrainReservation", "BusReservation", "RentalCarReservation", "TaxiReservation", "EventReservation", "Reservation"] },
+          "query": { "type": "string", "description": "Filter by name/place, e.g. 'Lisbon' or 'Nobu'." },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": { "reservations": { "type": "array", "items": { "$ref": "#/entities/ReservationSummary" } } },
+        "required": ["reservations"]
+      },
+      "examples": [
+        {
+          "input": { "timeframe": "upcoming" },
+          "output": { "reservations": [{ "reservationId": "r_42", "reservationType": "LodgingReservation", "reservationStatus": "ReservationConfirmed", "name": "Hotel Avenida", "startTime": "2026-10-12T15:00:00+01:00", "endTime": "2026-10-15T11:00:00+01:00", "totalPrice": 540, "priceCurrency": "EUR", "cancellable": true, "freeCancellationUntil": "2026-10-10T23:59:00+01:00" }] }
+        }
+      ]
+    },
+    {
+      "name": "get_reservation",
+      "title": "Get reservation details",
+      "description": "Full details of one reservation by id or confirmation number: guests, address, policies, check-in instructions and modification options.",
+      "schemaOrg": { "action": null, "object": "Reservation" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": { "reservationId": { "type": "string", "description": "Reservation id or the confirmation number shown to the user." } },
+        "required": ["reservationId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "reservation": { "$ref": "#/entities/ReservationSummary" },
+          "underName": { "type": "string", "description": "Guest/passenger name." },
+          "address": { "$ref": "#/entities/PostalAddress" },
+          "cancellationPolicy": { "type": "string" },
+          "instructions": { "type": "string", "description": "Check-in / arrival instructions." },
+          "modifiable": { "type": "boolean" }
+        },
+        "required": ["reservation"]
+      },
+      "examples": [
+        {
+          "input": { "reservationId": "r_42" },
+          "output": { "reservation": { "reservationId": "r_42", "reservationType": "LodgingReservation", "reservationStatus": "ReservationConfirmed", "name": "Hotel Avenida", "startTime": "2026-10-12T15:00:00+01:00" }, "underName": "A. Rivera", "cancellationPolicy": "Free cancellation until Oct 10.", "instructions": "Front desk open 24h.", "modifiable": true }
+        }
+      ]
+    },
+    {
+      "name": "cancel_reservation",
+      "title": "Cancel reservation",
+      "description": "Cancel a reservation. Returns the new status and any refund. The browser should confirm with the user before this runs.",
+      "schemaOrg": { "action": "CancelAction", "object": "Reservation" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "reservationId": { "type": "string" },
+          "reason": { "type": "string", "description": "Optional free-text reason." }
+        },
+        "required": ["reservationId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "reservationId": { "type": "string" },
+          "reservationStatus": { "type": "string", "enum": ["ReservationCancelled", "ReservationPending"] },
+          "refund": { "$ref": "#/entities/PriceSpecification" },
+          "penalty": { "$ref": "#/entities/PriceSpecification" }
+        },
+        "required": ["reservationId", "reservationStatus"]
+      },
+      "examples": [
+        { "input": { "reservationId": "r_42" }, "output": { "reservationId": "r_42", "reservationStatus": "ReservationCancelled", "refund": { "price": 540, "priceCurrency": "EUR" } } }
+      ]
+    }
+  ],
+  "cujs": [
+    {
+      "id": "find-policy-answer",
+      "title": "Answer a policy / help question",
+      "description": "User asks e.g. 'what's your return window?'. The excerpt answers it in one call.",
+      "prevalence": "high",
+      "userProvides": ["query"],
+      "path": [{ "tool": "search_help_articles", "args": { "query": "$user.query" } }]
+    },
+    {
+      "id": "act-on-current-page",
+      "title": "Resolve 'this' to an entity on the current page",
+      "prevalence": "high",
+      "userProvides": [],
+      "path": [{ "tool": "get_current_page" }]
+    },
+    {
+      "id": "search-site-content",
+      "title": "Find a page on the site",
+      "prevalence": "medium",
+      "userProvides": ["query"],
+      "path": [{ "tool": "search_site", "args": { "query": "$user.query" } }]
+    },
+    {
+      "id": "change-currency",
+      "title": "Switch display currency or language",
+      "prevalence": "low",
+      "userProvides": ["priceCurrency"],
+      "path": [{ "tool": "set_site_preferences", "args": { "priceCurrency": "$user.priceCurrency" } }]
+    },
+    {
+      "id": "get-support",
+      "title": "Reach customer support about an order",
+      "prevalence": "medium",
+      "userProvides": ["message", "orderId"],
+      "path": [{ "tool": "contact_support", "args": { "topic": "order", "orderId": "$user.orderId", "message": "$user.message" } }]
+    },
+    {
+      "id": "cancel-upcoming-reservation",
+      "title": "Cancel an upcoming reservation",
+      "description": "The list already carries cancellable/freeCancellationUntil, so no get_reservation is needed.",
+      "prevalence": "high",
+      "userProvides": ["query"],
+      "path": [
+        { "tool": "list_reservations", "args": { "timeframe": "upcoming", "query": "$user.query" } },
+        { "tool": "cancel_reservation", "args": { "reservationId": "$steps.0.reservations.0.reservationId" } }
+      ]
+    },
+    {
+      "id": "view-reservation-by-confirmation",
+      "title": "Look up a reservation by confirmation number",
+      "prevalence": "medium",
+      "userProvides": ["reservationId"],
+      "path": [{ "tool": "get_reservation", "args": { "reservationId": "$user.reservationId" } }]
+    }
+  ]
+}

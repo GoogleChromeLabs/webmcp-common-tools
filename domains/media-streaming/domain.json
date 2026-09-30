@@ -1,0 +1,506 @@
+{
+  "$schema": "../../schema/domain.schema.json",
+  "id": "media-streaming",
+  "name": "Media Streaming",
+  "summary": "Video and music streaming: find and play films, series, uploads, live streams, songs and podcasts; manage watchlists, playlists and followed creators. Video and music keep separate search/play tools (distinct id spaces and filters), play_music accepts a free-text query so 'play X' is one call, and list_library answers 'continue watching' with ready-to-play ids.",
+  "exampleOrigins": ["youtube.com", "netflix.com", "spotify.com", "twitch.tv", "primevideo.com", "disneyplus.com", "tiktok.com"],
+  "schemaOrgTypes": ["VideoObject", "Movie", "TVSeries", "Episode", "MusicRecording", "MusicAlbum", "MusicPlaylist", "MusicGroup", "PodcastEpisode", "Collection", "ItemList", "Person"],
+  "vocabularyExtensions": [],
+  "entities": {
+    "Creator": {
+      "type": "object",
+      "description": "Channel, streamer or artist (Schema.org creator / byArtist).",
+      "properties": {
+        "creatorId": { "type": "string" },
+        "name": { "type": "string" }
+      },
+      "required": ["creatorId", "name"]
+    },
+    "VideoSummary": {
+      "type": "object",
+      "description": "Enough to pick a title and call play_video / add_to_watchlist without get_video.",
+      "properties": {
+        "videoId": { "type": "string" },
+        "name": { "type": "string" },
+        "videoType": { "type": "string", "enum": ["Movie", "TVSeries", "Episode", "VideoObject"] },
+        "creator": { "$ref": "#/entities/Creator" },
+        "duration": { "type": "string", "description": "ISO 8601, e.g. PT2H10M." },
+        "datePublished": { "type": "string", "format": "date" },
+        "genre": { "type": "string" },
+        "numberOfSeasons": { "type": "integer" },
+        "contentRating": { "type": "string", "description": "e.g. TV-14, PG-13." },
+        "isLiveBroadcast": { "type": "boolean" },
+        "access": { "type": "string", "enum": ["included", "free_with_ads", "rent", "buy"] },
+        "url": { "type": "string", "format": "uri" }
+      },
+      "required": ["videoId", "name", "videoType"]
+    },
+    "MusicSummary": {
+      "type": "object",
+      "description": "One search hit; the id field present depends on type (trackId: song or podcast episode; albumId: album or podcast show; creatorId: artist).",
+      "properties": {
+        "type": { "type": "string", "enum": ["MusicRecording", "MusicAlbum", "MusicPlaylist", "MusicGroup", "PodcastSeries", "PodcastEpisode"] },
+        "trackId": { "type": "string" },
+        "albumId": { "type": "string" },
+        "playlistId": { "type": "string" },
+        "creatorId": { "type": "string" },
+        "name": { "type": "string" },
+        "byArtist": { "type": "string" },
+        "duration": { "type": "string", "description": "ISO 8601." },
+        "datePublished": { "type": "string", "format": "date" }
+      },
+      "required": ["type", "name"]
+    },
+    "LibraryItem": {
+      "type": "object",
+      "properties": {
+        "itemType": { "type": "string", "enum": ["Movie", "TVSeries", "Episode", "VideoObject", "MusicRecording", "MusicAlbum", "MusicPlaylist", "MusicGroup", "Person"] },
+        "videoId": { "type": "string" },
+        "trackId": { "type": "string" },
+        "albumId": { "type": "string" },
+        "playlistId": { "type": "string" },
+        "creatorId": { "type": "string" },
+        "name": { "type": "string" },
+        "seasonNumber": { "type": "integer" },
+        "episodeNumber": { "type": "integer" },
+        "progressPercent": { "type": "number", "description": "Watched so far, 0-100 (continue_watching/history)." },
+        "numTracks": { "type": "integer" },
+        "lastPlayedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["itemType", "name"]
+    }
+  },
+  "tools": [
+    {
+      "name": "search_videos",
+      "title": "Search videos",
+      "description": "Search films, series, episodes, uploads and live streams. Results carry videoId, type, seasons, access (included/rent/buy) and creatorId, so play_video, add_to_watchlist or follow_creator can be called directly. Omit query to browse by genre or sort.",
+      "schemaOrg": { "action": "SearchAction", "object": "VideoObject" },
+      "nounRationale": "'videos' is the plural of VideoObject (also covers Movie/TVSeries/Episode).",
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Title, person, channel or topic." },
+          "videoType": { "type": "string", "enum": ["Movie", "TVSeries", "Episode", "VideoObject"], "description": "VideoObject = uploads/clips." },
+          "genre": { "type": "string" },
+          "live": { "type": "boolean", "description": "Only streams live now." },
+          "maxDurationMinutes": { "type": "integer", "minimum": 1 },
+          "sort": { "type": "string", "enum": ["relevance", "newest", "popular", "rating"], "default": "relevance" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 },
+          "cursor": { "type": "string" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/entities/VideoSummary" } },
+          "nextCursor": { "type": "string" }
+        },
+        "required": ["items"]
+      },
+      "examples": [
+        {
+          "input": { "query": "stranger things" },
+          "output": {
+            "items": [
+              { "videoId": "v_st", "name": "Stranger Things", "videoType": "TVSeries", "creator": { "creatorId": "cr_netflix", "name": "Netflix" }, "genre": "Sci-Fi", "numberOfSeasons": 5, "contentRating": "TV-14", "access": "included", "url": "https://example.com/title/v_st" }
+            ],
+            "nextCursor": "c2"
+          }
+        }
+      ]
+    },
+    {
+      "name": "get_video",
+      "title": "Get video details",
+      "description": "Details for one title: synopsis, cast, and for a series the episode list of a season (each with its own videoId and progress). Use for 'what is it about', cast or episode questions; not needed before play_video.",
+      "schemaOrg": { "action": null, "object": "VideoObject" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": true, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "videoId": { "type": "string" },
+          "seasonNumber": { "type": "integer", "minimum": 1, "description": "Season whose episodes to list (series only; default latest watched)." }
+        },
+        "required": ["videoId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "video": { "$ref": "#/entities/VideoSummary" },
+          "description": { "type": "string", "description": "Synopsis or uploader description (may be user-written)." },
+          "actor": { "type": "array", "items": { "type": "string" } },
+          "director": { "type": "string" },
+          "episodes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "videoId": { "type": "string" },
+                "seasonNumber": { "type": "integer" },
+                "episodeNumber": { "type": "integer" },
+                "name": { "type": "string" },
+                "duration": { "type": "string" },
+                "progressPercent": { "type": "number" }
+              },
+              "required": ["videoId", "seasonNumber", "episodeNumber", "name"]
+            }
+          }
+        },
+        "required": ["video"]
+      },
+      "examples": [
+        {
+          "input": { "videoId": "v_st", "seasonNumber": 4 },
+          "output": {
+            "video": { "videoId": "v_st", "name": "Stranger Things", "videoType": "TVSeries", "numberOfSeasons": 5 },
+            "description": "When a young boy vanishes, a small town uncovers a mystery involving secret experiments.",
+            "actor": ["Millie Bobby Brown", "Winona Ryder", "David Harbour"],
+            "episodes": [{ "videoId": "v_st_s4e1", "seasonNumber": 4, "episodeNumber": 1, "name": "The Hellfire Club", "duration": "PT1H18M", "progressPercent": 100 }]
+          }
+        }
+      ]
+    },
+    {
+      "name": "play_video",
+      "title": "Play video",
+      "description": "Start playback of a video in the page. For a series pass seasonNumber/episodeNumber inline; omit startAtSeconds to resume where the user left off. Never rents or buys: if access requires purchase it returns playbackStatus requires_purchase and a url.",
+      "schemaOrg": { "action": "PlayAction", "object": "VideoObject" },
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "videoId": { "type": "string" },
+          "seasonNumber": { "type": "integer", "minimum": 1 },
+          "episodeNumber": { "type": "integer", "minimum": 1 },
+          "startAtSeconds": { "type": "integer", "minimum": 0, "description": "0 restarts from the beginning; omit to resume." }
+        },
+        "required": ["videoId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "playbackStatus": { "type": "string", "enum": ["playing", "requires_purchase", "unavailable"] },
+          "videoId": { "type": "string" },
+          "name": { "type": "string" },
+          "seasonNumber": { "type": "integer" },
+          "episodeNumber": { "type": "integer" },
+          "positionSeconds": { "type": "integer" },
+          "url": { "type": "string", "format": "uri" }
+        },
+        "required": ["playbackStatus", "videoId"]
+      },
+      "examples": [
+        {
+          "input": { "videoId": "v_st", "seasonNumber": 4, "episodeNumber": 1 },
+          "output": { "playbackStatus": "playing", "videoId": "v_st_s4e1", "name": "Stranger Things: The Hellfire Club", "seasonNumber": 4, "episodeNumber": 1, "positionSeconds": 0 }
+        }
+      ]
+    },
+    {
+      "name": "add_to_watchlist",
+      "title": "Add to watchlist",
+      "description": "Save a video to the user's watchlist (My List / Watch later) to watch later.",
+      "schemaOrg": { "action": "AddAction", "object": "ItemList" },
+      "nounRationale": "The watchlist (My List, Watch later) is the user's ItemList of videos; Schema.org has no dedicated type.",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": { "videoId": { "type": "string" } },
+        "required": ["videoId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "videoId": { "type": "string" },
+          "inWatchlist": { "type": "boolean" },
+          "numberOfItems": { "type": "integer" }
+        },
+        "required": ["videoId", "inWatchlist"]
+      },
+      "examples": [{ "input": { "videoId": "v_st" }, "output": { "videoId": "v_st", "inWatchlist": true, "numberOfItems": 23 } }]
+    },
+    {
+      "name": "search_music",
+      "title": "Search music & podcasts",
+      "description": "Search songs, albums, playlists, artists and podcasts. Results carry trackId / albumId / playlistId / creatorId for play_music, add_to_playlist or follow_creator. For plain 'play X' requests call play_music with a query instead.",
+      "schemaOrg": { "action": "SearchAction", "object": "MusicRecording" },
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Song, album, artist, playlist, podcast or mood." },
+          "type": { "type": "string", "enum": ["MusicRecording", "MusicAlbum", "MusicPlaylist", "MusicGroup", "PodcastSeries", "PodcastEpisode"], "description": "Restrict to one kind (MusicGroup = artist)." },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 },
+          "cursor": { "type": "string" }
+        },
+        "required": ["query"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/entities/MusicSummary" } },
+          "nextCursor": { "type": "string" }
+        },
+        "required": ["items"]
+      },
+      "examples": [
+        {
+          "input": { "query": "phoebe bridgers", "type": "MusicGroup" },
+          "output": { "items": [{ "type": "MusicGroup", "creatorId": "ar_pb", "name": "Phoebe Bridgers" }] }
+        },
+        {
+          "input": { "query": "motion sickness" },
+          "output": { "items": [{ "type": "MusicRecording", "trackId": "trk_ms", "name": "Motion Sickness", "byArtist": "Phoebe Bridgers", "duration": "PT3M49S" }] }
+        }
+      ]
+    },
+    {
+      "name": "play_music",
+      "title": "Play music",
+      "description": "Start audio playback. Pass one id (trackId, albumId, playlistId or creatorId for artist radio) or just a query like 'lofi beats' or 'Taylor Swift' to play the best match in one call. Returns what is now playing.",
+      "schemaOrg": { "action": "PlayAction", "object": "MusicRecording" },
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Free text resolved by the site when no id is known." },
+          "trackId": { "type": "string" },
+          "albumId": { "type": "string" },
+          "playlistId": { "type": "string" },
+          "creatorId": { "type": "string" },
+          "shuffle": { "type": "boolean" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "playbackStatus": { "type": "string", "enum": ["playing", "unavailable"] },
+          "trackId": { "type": "string" },
+          "name": { "type": "string" },
+          "byArtist": { "type": "string" },
+          "playingFrom": { "type": "string", "description": "Album, playlist or radio name." }
+        },
+        "required": ["playbackStatus"]
+      },
+      "examples": [
+        {
+          "input": { "query": "phoebe bridgers" },
+          "output": { "playbackStatus": "playing", "trackId": "trk_ms", "name": "Motion Sickness", "byArtist": "Phoebe Bridgers", "playingFrom": "This Is Phoebe Bridgers" }
+        }
+      ]
+    },
+    {
+      "name": "create_playlist",
+      "title": "Create playlist",
+      "description": "Create a new playlist, optionally seeded with tracks or videos. Private unless isPublic is true. Returns playlistId for add_to_playlist.",
+      "schemaOrg": { "action": "CreateAction", "object": "MusicPlaylist" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "description": "Playlist title." },
+          "trackIds": { "type": "array", "items": { "type": "string" } },
+          "videoIds": { "type": "array", "items": { "type": "string" } },
+          "isPublic": { "type": "boolean", "default": false }
+        },
+        "required": ["name"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "playlistId": { "type": "string" },
+          "name": { "type": "string" },
+          "numTracks": { "type": "integer" },
+          "url": { "type": "string", "format": "uri" }
+        },
+        "required": ["playlistId", "name"]
+      },
+      "examples": [{ "input": { "name": "Rainy Day" }, "output": { "playlistId": "pl_rain", "name": "Rainy Day", "numTracks": 0, "url": "https://example.com/playlist/pl_rain" } }]
+    },
+    {
+      "name": "add_to_playlist",
+      "title": "Add to playlist",
+      "description": "Add songs (trackIds) or videos (videoIds) to one of the user's playlists. Find playlistId with list_library (collection 'playlists').",
+      "schemaOrg": { "action": "AddAction", "object": "MusicPlaylist" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "playlistId": { "type": "string" },
+          "trackIds": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+          "videoIds": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+        },
+        "required": ["playlistId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "playlistId": { "type": "string" },
+          "name": { "type": "string" },
+          "numTracks": { "type": "integer" }
+        },
+        "required": ["playlistId", "numTracks"]
+      },
+      "examples": [{ "input": { "playlistId": "pl_road", "trackIds": ["trk_ms"] }, "output": { "playlistId": "pl_road", "name": "Road Trip", "numTracks": 42 } }]
+    },
+    {
+      "name": "list_library",
+      "title": "List my library",
+      "description": "The user's own collections: continue_watching (with progress), watchlist, history, playlists, liked_tracks or following. Items carry ready-to-use ids, so 'resume my show' is list_library then play_video.",
+      "schemaOrg": { "action": null, "object": "Collection" },
+      "nounRationale": "'Library' is the universal UI label (Your Library, My Stuff) for the user's saved Collection.",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": true, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "collection": { "type": "string", "enum": ["continue_watching", "watchlist", "history", "playlists", "liked_tracks", "following"] },
+          "query": { "type": "string", "description": "Filter by name." },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 },
+          "cursor": { "type": "string" }
+        },
+        "required": ["collection"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/entities/LibraryItem" } },
+          "nextCursor": { "type": "string" }
+        },
+        "required": ["items"]
+      },
+      "examples": [
+        {
+          "input": { "collection": "continue_watching" },
+          "output": { "items": [{ "itemType": "Episode", "videoId": "v_st", "name": "Stranger Things", "seasonNumber": 4, "episodeNumber": 3, "progressPercent": 42, "lastPlayedAt": "2026-09-28T22:10:00-07:00" }] }
+        },
+        {
+          "input": { "collection": "playlists", "query": "road" },
+          "output": { "items": [{ "itemType": "MusicPlaylist", "playlistId": "pl_road", "name": "Road Trip", "numTracks": 41 }] }
+        }
+      ]
+    },
+    {
+      "name": "follow_creator",
+      "title": "Follow / subscribe to creator",
+      "description": "Follow a channel, streamer or artist (free subscribe/follow) so their new uploads, streams or releases appear for the user. Never starts a paid membership.",
+      "schemaOrg": { "action": "FollowAction", "object": "Person" },
+      "nounRationale": "'creator' mirrors the Schema.org creator/byArtist property (Person or Organization) and spans YouTube channels, Twitch streamers and Spotify artists.",
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "creatorId": { "type": "string" },
+          "notify": { "type": "boolean", "description": "Also turn on new-upload/live notifications." }
+        },
+        "required": ["creatorId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "creatorId": { "type": "string" },
+          "name": { "type": "string" },
+          "isFollowing": { "type": "boolean" }
+        },
+        "required": ["creatorId", "isFollowing"]
+      },
+      "examples": [{ "input": { "creatorId": "ar_pb" }, "output": { "creatorId": "ar_pb", "name": "Phoebe Bridgers", "isFollowing": true } }]
+    }
+  ],
+  "cujs": [
+    {
+      "id": "watch-title",
+      "title": "Find and play a title or episode",
+      "description": "Season/episode are inlined into play_video, so no get_video call is needed.",
+      "prevalence": "high",
+      "userProvides": ["query", "seasonNumber", "episodeNumber"],
+      "path": [
+        { "tool": "search_videos", "args": { "query": "$user.query" } },
+        { "tool": "play_video", "args": { "videoId": "$steps.0.items.0.videoId", "seasonNumber": "$user.seasonNumber", "episodeNumber": "$user.episodeNumber" } }
+      ]
+    },
+    {
+      "id": "resume-watching",
+      "title": "Continue watching a show",
+      "description": "continue_watching items carry videoId; play_video resumes by default.",
+      "prevalence": "high",
+      "userProvides": ["query"],
+      "path": [
+        { "tool": "list_library", "args": { "collection": "continue_watching", "query": "$user.query" } },
+        { "tool": "play_video", "args": { "videoId": "$steps.0.items.0.videoId" } }
+      ]
+    },
+    {
+      "id": "play-music",
+      "title": "Play a song, artist, album or mood",
+      "description": "play_music resolves free text itself, so 'play X' needs no search.",
+      "prevalence": "high",
+      "userProvides": ["query"],
+      "path": [{ "tool": "play_music", "args": { "query": "$user.query" } }]
+    },
+    {
+      "id": "watch-live-stream",
+      "title": "Watch a live stream",
+      "prevalence": "medium",
+      "userProvides": ["query"],
+      "path": [
+        { "tool": "search_videos", "args": { "query": "$user.query", "live": true } },
+        { "tool": "play_video", "args": { "videoId": "$steps.0.items.0.videoId" } }
+      ]
+    },
+    {
+      "id": "save-to-watchlist",
+      "title": "Add a title to my watchlist",
+      "prevalence": "medium",
+      "userProvides": ["query"],
+      "path": [
+        { "tool": "search_videos", "args": { "query": "$user.query" } },
+        { "tool": "add_to_watchlist", "args": { "videoId": "$steps.0.items.0.videoId" } }
+      ]
+    },
+    {
+      "id": "research-title",
+      "title": "Ask about a title's plot, cast or episodes",
+      "prevalence": "medium",
+      "userProvides": ["query"],
+      "path": [
+        { "tool": "search_videos", "args": { "query": "$user.query" } },
+        { "tool": "get_video", "args": { "videoId": "$steps.0.items.0.videoId" } }
+      ]
+    },
+    {
+      "id": "follow-artist",
+      "title": "Follow an artist or subscribe to a channel",
+      "prevalence": "medium",
+      "userProvides": ["query"],
+      "path": [
+        { "tool": "search_music", "args": { "query": "$user.query", "type": "MusicGroup" } },
+        { "tool": "follow_creator", "args": { "creatorId": "$steps.0.items.0.creatorId" } }
+      ]
+    },
+    {
+      "id": "add-to-playlist",
+      "title": "Add the song I'm listening to to one of my playlists",
+      "description": "trackIds come from the now-playing bar / page (common#get_current_page); the playlist is resolved by name.",
+      "prevalence": "medium",
+      "userProvides": ["trackIds", "query"],
+      "path": [
+        { "tool": "list_library", "args": { "collection": "playlists", "query": "$user.query" } },
+        { "tool": "add_to_playlist", "args": { "playlistId": "$steps.0.items.0.playlistId", "trackIds": "$user.trackIds" } }
+      ]
+    },
+    {
+      "id": "create-playlist",
+      "title": "Create a new playlist",
+      "prevalence": "low",
+      "userProvides": ["name"],
+      "path": [{ "tool": "create_playlist", "args": { "name": "$user.name" } }]
+    }
+  ]
+}
