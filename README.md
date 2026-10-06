@@ -1,6 +1,6 @@
 # WebMCP Common Tools
 
-**Recommended WebMCP tool definitions for the most common kinds of websites** — named with Schema.org vocabulary, designed as a graph so agents reach outcomes in the fewest calls and tokens, and backed by evals.
+**Recommended WebMCP tool definitions for the most common kinds of websites** — This is an experimental project aimed at providing a head start to your WebMCP implementation by offering a common tool catalog to pick tool definitions from. Named with Schema.org vocabulary, designed as a graph so agents reach outcomes in the fewest calls and tokens, and backed by evals.
 
 [WebMCP](https://webmachinelearning.github.io/webmcp/) lets a page expose JavaScript "tools" to browser agents via `document.modelContext.registerTool()`. Every site then has to decide: *what tools, named what, taking which params, returning what?* This repo is a head start. Pick your business domain, copy the tools you need, keep the names.
 
