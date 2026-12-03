@@ -2,11 +2,12 @@
   "$schema": "../../schema/domain.schema.json",
   "id": "food-and-dining",
   "name": "Food & Dining",
-  "summary": "Restaurant discovery, table reservations and delivery/pickup ordering. search_restaurants returns bookable slotIds when a date/time/party size is given and matching menu items for dish queries, so booking a table is two calls and ordering a dish is three (checkout is shared with commerce).",
+  "summary": "Restaurant discovery, table reservations and delivery/pickup ordering. search_restaurants returns bookable slotIds when a date/time/party size is given and matching menu items for dish queries, so booking a table is two calls and ordering a dish is three.",
   "exampleOrigins": ["opentable.com", "doordash.com", "ubereats.com", "yelp.com", "tripadvisor.com"],
   "schemaOrgTypes": ["Restaurant", "FoodEstablishment", "Menu", "MenuItem", "FoodEstablishmentReservation", "Order", "OrderItem", "Review"],
   "vocabularyExtensions": [
-    { "term": "Cart", "kind": "type", "rationale": "Schema.org has no shopping-cart type; a food cart is a pre-Order collection of MenuItems from one restaurant (same concept as commerce's Cart)." }
+    { "term": "Cart", "kind": "type", "rationale": "Schema.org has no shopping-cart type; a food cart is a pre-Order collection of MenuItems from one restaurant." },
+    { "term": "Checkout", "kind": "type", "rationale": "No Schema.org type for an in-progress checkout session; it precedes an Order/OrderAction." }
   ],
   "entities": {
     "MenuItem": {
@@ -371,14 +372,72 @@
       ]
     },
     {
-      "$ref": "commerce#begin_checkout",
+      "name": "begin_checkout",
       "title": "Begin food checkout",
-      "description": "Start checkout for the food cart and open the checkout page so the user can review address, tip and payment. Use deliveryMethod 'pickup' for pickup orders. Returns totals, delivery estimate and checkoutId. Does not charge the user."
+      "description": "Start checkout for the food cart and open the checkout page so the user can review address, tip and payment. Use deliveryMethod 'pickup' for pickup orders. Returns totals, delivery estimate and checkoutId. Does not charge the user.",
+      "schemaOrg": { "action": null, "object": "Checkout" },
+      "preconditions": ["cart:nonEmpty"],
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "promoCode": { "type": "string", "description": "Promotion or coupon code to apply." },
+          "deliveryMethod": { "type": "string", "enum": ["delivery", "pickup"] }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "checkoutId": { "type": "string" },
+          "subtotal": { "type": "number" },
+          "deliveryFee": { "type": "number" },
+          "tax": { "type": "number" },
+          "totalPrice": { "type": "number" },
+          "priceCurrency": { "type": "string" },
+          "deliveryEstimate": { "type": "string", "description": "Delivery ETA, or ready time for pickup." },
+          "promoApplied": { "type": "boolean" },
+          "savedPaymentAvailable": { "type": "boolean", "description": "If true, place_order can complete the order after explicit user confirmation." },
+          "checkoutUrl": { "type": "string", "format": "uri" }
+        },
+        "required": ["checkoutId", "totalPrice", "priceCurrency", "checkoutUrl"]
+      },
+      "examples": [
+        {
+          "input": {},
+          "output": { "checkoutId": "co_77", "subtotal": 33, "deliveryFee": 2.99, "tax": 2.89, "totalPrice": 38.88, "priceCurrency": "USD", "deliveryEstimate": "25-35 min", "savedPaymentAvailable": true, "checkoutUrl": "https://example.com/checkout/co_77" }
+        }
+      ]
     },
     {
-      "$ref": "commerce#place_order",
+      "name": "place_order",
       "title": "Place food order",
-      "description": "Place the food order from a started checkout using the user's saved payment and address. Only call when the user explicitly asked to order; the browser will ask the user to confirm."
+      "description": "Place the food order from a started checkout using the user's saved payment and address. Only call when the user explicitly asked to order; the browser will ask the user to confirm.",
+      "schemaOrg": { "action": "OrderAction", "object": "Order" },
+      "requiresAuth": true,
+      "annotations": { "readOnlyHint": false, "untrustedContentHint": false, "consequentialHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": { "checkoutId": { "type": "string" } },
+        "required": ["checkoutId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": { "type": "string" },
+          "orderNumber": { "type": "string" },
+          "orderStatus": { "type": "string", "enum": ["OrderProcessing", "OrderPaymentDue", "OrderProblem"] },
+          "totalPrice": { "type": "number" },
+          "priceCurrency": { "type": "string" },
+          "estimatedArrival": { "type": "string", "format": "date-time", "description": "Delivery ETA, or ready time for pickup." }
+        },
+        "required": ["orderId", "orderNumber", "orderStatus"]
+      },
+      "examples": [
+        {
+          "input": { "checkoutId": "co_77" },
+          "output": { "orderId": "fo_530", "orderNumber": "4471", "orderStatus": "OrderProcessing", "totalPrice": 38.88, "priceCurrency": "USD", "estimatedArrival": "2026-09-30T19:42:00-07:00" }
+        }
+      ]
     },
     {
       "$ref": "common#list_reservations",

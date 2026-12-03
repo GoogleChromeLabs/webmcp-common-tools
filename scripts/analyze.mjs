@@ -22,7 +22,8 @@
 //   npm run analyze -- --domain lodging
 import { writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { listDomainIds, loadCatalog, ROOT } from '../lib/load.mjs';
+import { listDomainIds, loadCatalog, loadComingSoon, ROOT } from '../lib/load.mjs';
+import { withComingSoon, COMING_SOON_LABEL } from '../lib/render.mjs';
 import { domainMetrics } from '../lib/graph.mjs';
 import { parseCli, bold, red, green, dim } from '../lib/cli.mjs';
 
@@ -86,7 +87,10 @@ if (!args['no-write'] && args.domains.length === known.length) {
     '',
     '| Domain | Tools | Tool-list tokens | CUJs | Avg calls | Max calls | CUJs ≤ 3 calls | Graph edges |',
     '|---|---:|---:|---:|---:|---:|---:|---:|',
-    ...all.map((m) => `| [${m.domain}](../domains/${m.domain}/README.md) | ${m.tools} | ${m.toolListTokens} | ${m.cujCount} | ${m.avgCalls.toFixed(2)} | ${m.maxCalls} | ${m.pctWithin3}% | ${m.edges} |`),
+    ...withComingSoon(all.map((m) => ({ ...m, id: m.domain })), await loadComingSoon()).map((m) =>
+      m.comingSoon
+        ? `| ${m.id} _(${COMING_SOON_LABEL})_ | — | — | — | — | — | — | — |`
+        : `| [${m.domain}](../domains/${m.domain}/README.md) | ${m.tools} | ${m.toolListTokens} | ${m.cujCount} | ${m.avgCalls.toFixed(2)} | ${m.maxCalls} | ${m.pctWithin3}% | ${m.edges} |`),
     '',
     '## CUJs',
     '',
@@ -96,7 +100,7 @@ if (!args['no-write'] && args.domains.length === known.length) {
     '',
     '## Tool names shared across domains',
     '',
-    'The same name means the same user intent (see [docs/naming.md](../docs/naming.md#one-name-many-domains)). Parameters differ by domain; a site spanning several domains should register one tool whose schema is the union (e.g. `add_to_cart` accepting `productId` or `menuItemId`).',
+    'The same name means the same user intent (see [docs/naming.md](../docs/naming.md#one-name-many-domains)). Parameters differ by domain; a site spanning several domains should register one tool whose schema is the union (e.g. one `send_message` that takes `reservationId` for host messages and omits it for social messages).',
     '',
     '| Tool | Domains (required params) |',
     '|---|---|',

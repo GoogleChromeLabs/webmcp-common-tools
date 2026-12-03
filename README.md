@@ -6,7 +6,7 @@
 
 ```text
 research/top-origins.json  →  19 business domains  →  CUJs per domain  →  tool graph  →  evals
-   (100 top web origins)        (commerce, lodging…)    (critical user     (tools = nodes,   (structural +
+   (100 top web origins)        (lodging, dining…)      (critical user     (tools = nodes,   (structural +
                                                          journeys)          CUJs = shortest    live-model)
                                                                             paths)
 ```
@@ -17,7 +17,7 @@ research/top-origins.json  →  19 business domains  →  CUJs per domain  →  
 | Domain | Tools | CUJs | Example origins |
 |---|---:|---:|---|
 | [Common (cross-domain)](domains/common/README.md) | 8 | 7 | amazon.com, booking.com, chase.com, nytimes.com |
-| [Commerce & Retail](domains/commerce/README.md) | 11 | 9 | amazon.com, walmart.com, ebay.com, target.com |
+| Commerce & Retail | — | — | _WIP: Coming soon_ |
 | [Education & Online Learning](domains/education/README.md) | 8 | 8 | coursera.org, duolingo.com, khanacademy.org |
 | [Events & Ticketing](domains/events-and-ticketing/README.md) | 8 | 9 | ticketmaster.com, eventbrite.com, stubhub.com, fandango.com |
 | [Banking & Investing](domains/finance/README.md) | 11 | 9 | chase.com, bankofamerica.com, paypal.com, fidelity.com |
@@ -39,23 +39,22 @@ research/top-origins.json  →  19 business domains  →  CUJs per domain  →  
 
 Each domain page shows the tool graph, every CUJ with its optimal call sequence, and for every tool the parameters (required/optional), return object, annotations, Schema.org mapping and an example. See also [docs/catalog.md](docs/catalog.md) and [reports/graph-metrics.md](reports/graph-metrics.md).
 
-## Example: commerce
+## Example: lodging
 
 ```mermaid
 flowchart LR
-  user(("user intent")) --> search_products
-  search_products -->|productId| add_to_cart
-  add_to_cart -->|cart:nonEmpty| begin_checkout
-  begin_checkout -.->|checkoutId, only if user asked to buy| place_order
+  user(("user intent")) --> search_lodging
+  search_lodging -->|lodgingId| get_lodging
+  search_lodging -.->|offerId, only if user asked to book| reserve_lodging
+  get_lodging -.->|offerId| reserve_lodging
 ```
 
-"Find the cheapest Nike Pegasus in size 10 and take me to checkout" is **3 calls**. `search_products` returns `variantOptions`, so no `get_product` detour is needed:
+"Book the cheapest hotel in Lisbon with free cancellation for Oct 3–5" is **2 calls**. With dates, `search_lodging` returns bookable offers, so no `get_lodging` detour is needed:
 
 ```ts
-search_products(query: string, category?, brand?, minPrice?, maxPrice?, minRating?, inStockOnly?, itemCondition?, sort?, limit?, cursor?)
-  => { items: { productId, name, brand?, price, priceCurrency, availability, ratingValue?, reviewCount?, variantOptions?, url? }[], totalResults?, nextCursor? }
-add_to_cart(productId: string, variant?: Record<string,string>, quantity?: integer) => { cart: CartSummary }
-begin_checkout(promoCode?, deliveryMethod?) => { checkoutId, totalPrice, priceCurrency, checkoutUrl, … }   // hands off to the checkout page; never charges
+search_lodging(location: string, checkinTime?, checkoutTime?, numAdults?, numChildren?, numberOfRooms?, maxPrice?, freeCancellation?, lodgingType?, amenityFeature?, minRating?, sort?, limit?, cursor?)
+  => { items: { lodgingId, name, lodgingType, starRating?, ratingValue?, reviewCount?, addressLocality?, url?, offers?: { offerId, name, totalPrice, priceCurrency, refundable?, freeCancellationUntil? }[] }[], nextCursor? }
+reserve_lodging(offerId: string, guestName?, specialRequests?) => { reservation: ReservationSummary, confirmationNumber? }   // consequential: only when the user asked to book
 ```
 
 ## Using it on your site
@@ -69,14 +68,14 @@ import catalog from 'webmcp-common-tools/catalog.json' with { type: 'json' };
 import { registerDomainTools } from 'webmcp-common-tools/runtime';
 
 const controller = new AbortController();
-await registerDomainTools(document.modelContext, catalog, 'commerce', {
-  search_products: async ({ query, maxPrice }, { signal }) => mySearch(query, { maxPrice, signal }),
-  add_to_cart: async ({ productId, variant, quantity }) => ({ cart: await myCart.add(productId, variant, quantity) }),
-  begin_checkout: async ({ promoCode }) => myCheckout.start({ promoCode }),
+await registerDomainTools(document.modelContext, catalog, 'lodging', {
+  search_lodging: async ({ location, checkinTime, checkoutTime }, { signal }) => mySearch(location, { checkinTime, checkoutTime, signal }),
+  get_lodging: async ({ lodgingId }, { signal }) => myDetails(lodgingId, { signal }),
+  reserve_lodging: async ({ offerId, specialRequests }) => myBooking.reserve(offerId, { specialRequests }),
 }, { signal: controller.signal });   // controller.abort() unregisters
 ```
 
-Only tools you implement are registered. Inputs are validated against the catalog schema before your code runs; thrown errors become the standard `{ error: { code, message, retryable } }` envelope without leaking internals. A runnable demo is in [examples/commerce](examples/commerce/).
+Only tools you implement are registered. Inputs are validated against the catalog schema before your code runs; thrown errors become the standard `{ error: { code, message, retryable } }` envelope without leaking internals.
 
 **Using a coding agent?** Point it at the Agent Skill in [`skills/webmcp-tools/`](skills/webmcp-tools/SKILL.md). It walks through picking domains, selecting and adapting tools, implementing them and writing evals.
 
@@ -98,13 +97,13 @@ Full rationale: [docs/design-principles.md](docs/design-principles.md) · [docs/
 | `domains/<id>/domain.json` | **Source of truth**: tools, entities, CUJs |
 | `domains/<id>/evals.json` | Eval cases per domain |
 | `domains/<id>/README.md` | Generated domain docs |
+| `domains/coming-soon.json` | Domains listed as "WIP: Coming soon" in generated tables |
 | `dist/catalog.json` | Generated, fully resolved catalog (what sites consume) |
 | `skills/webmcp-tools/` | Agent Skill + generated compact references |
 | `runtime/register.js` | Browser helper around `document.modelContext.registerTool` |
 | `lib/`, `scripts/` | Zero-dependency validator, planner, generator, eval runner |
 | `research/` | Top-100 origin classification and methodology |
 | `schema/` | JSON Schemas for `domain.json` / `evals.json` (editor autocompletion) |
-| `examples/commerce/` | Runnable demo: mock store registered via `runtime/register.js` |
 | `reports/graph-metrics.md` | Generated per-domain and per-CUJ call/token metrics |
 | `vendor/schemaorg-terms.json` | Schema.org vocabulary snapshot used for naming lint |
 
@@ -119,7 +118,7 @@ npm run generate          # regenerate READMEs, dist/catalog.json, skill referen
 npm run eval              # golden (consistency) evals; --adapter gemini|openai|anthropic for live models
 npm test                  # unit + integration tests
 npm run check             # everything CI runs
-npm run serve             # demo at http://127.0.0.1:8787/examples/commerce/ (loopback only)
+npm run serve             # static dev server at http://127.0.0.1:8787/ (loopback only)
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/authoring.md](docs/authoring.md) to add or improve a domain.

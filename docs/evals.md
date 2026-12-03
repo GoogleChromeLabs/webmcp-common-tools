@@ -22,7 +22,7 @@ Each case gives a model the domain's tools (as a WebMCP-capable browser agent wo
 GEMINI_API_KEY=…    npm run eval -- --adapter gemini    [--model gemini-2.5-flash]
 OPENAI_API_KEY=…    npm run eval -- --adapter openai    [--model gpt-4.1-mini]
 ANTHROPIC_API_KEY=… npm run eval -- --adapter anthropic [--model claude-sonnet-4-5]
-# filters: --domain lodging,commerce  --case commerce-buy  --out gemini.md (written to reports/)
+# filters: --domain lodging,food-and-dining  --case reserve-table  --out gemini.md (written to reports/)
 ```
 
 ### What the model sees

@@ -21,7 +21,7 @@
 //   npm run generate -- --check # exit 1 if any generated file is stale
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { loadCatalog, ROOT } from '../lib/load.mjs';
+import { loadCatalog, loadComingSoon, ROOT } from '../lib/load.mjs';
 import { buildCatalogJson, renderCatalog, renderDomainReadme, renderReadmeTable, renderSkillReference } from '../lib/render.mjs';
 import { parseArgs } from 'node:util';
 import { red, green } from '../lib/cli.mjs';
@@ -34,6 +34,7 @@ if (errors.length) {
   process.exit(1);
 }
 const list = [...domains.values()];
+const comingSoon = await loadComingSoon();
 const pkg = JSON.parse(await readFile(path.join(ROOT, 'package.json'), 'utf8'));
 
 /** @type {Map<string, string>} relative path -> content */
@@ -42,8 +43,8 @@ for (const d of list) {
   files.set(`domains/${d.id}/README.md`, renderDomainReadme(d));
   files.set(`skills/webmcp-tools/references/${d.id}.md`, renderSkillReference(d));
 }
-files.set('docs/catalog.md', renderCatalog(list));
-files.set('dist/catalog.json', `${JSON.stringify(buildCatalogJson(list, pkg.version), null, 2)}\n`);
+files.set('docs/catalog.md', renderCatalog(list, comingSoon));
+files.set('dist/catalog.json', `${JSON.stringify(buildCatalogJson(list, pkg.version, comingSoon), null, 2)}\n`);
 
 // Root README: replace the section between markers, if present.
 const readmePath = path.join(ROOT, 'README.md');
@@ -54,7 +55,7 @@ if (readme) {
   const i = readme.indexOf(start);
   const j = readme.indexOf(end);
   if (i !== -1 && j > i) {
-    files.set('README.md', `${readme.slice(0, i + start.length)}\n${renderReadmeTable(list)}\n${readme.slice(j)}`);
+    files.set('README.md', `${readme.slice(0, i + start.length)}\n${renderReadmeTable(list, comingSoon)}\n${readme.slice(j)}`);
   }
 }
 

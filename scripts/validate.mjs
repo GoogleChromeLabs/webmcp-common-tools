@@ -18,7 +18,7 @@
 // Validate domain definitions, CUJ graphs and eval files.
 //
 //   npm run validate                      # all domains
-//   npm run validate -- --domain commerce # one or more (comma-separated)
+//   npm run validate -- --domain lodging  # one or more (comma-separated)
 //   npm run validate -- --quiet           # errors only
 import { listDomainIds, loadCatalog, loadSchemaOrg } from '../lib/load.mjs';
 import { lintDomain, lintEvals } from '../lib/lint.mjs';

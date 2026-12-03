@@ -17,7 +17,7 @@
 
 // Minimal static server for the examples. Development only.
 //
-//   npm run serve              # http://127.0.0.1:8787/examples/commerce/
+//   npm run serve              # http://127.0.0.1:8787/ (redirects to /dist/catalog.json)
 //   npm run serve -- --port 9000
 //
 // Security posture:
@@ -97,7 +97,7 @@ const server = http.createServer(async (req, res) => {
     return send(res, 400, 'Bad Request');
   }
   if (url.pathname === '/') {
-    res.writeHead(302, { ...SECURITY_HEADERS, Location: '/examples/commerce/' });
+    res.writeHead(302, { ...SECURITY_HEADERS, Location: '/dist/catalog.json' });
     return res.end();
   }
   const file = resolveSafe(url.pathname);
@@ -116,6 +116,6 @@ const server = http.createServer(async (req, res) => {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = parsePort(process.argv.slice(2));
   server.listen(port, HOST, () => {
-    console.log(`Serving examples at http://${HOST}:${port}/examples/commerce/ (Ctrl+C to stop)`);
+    console.log(`Serving at http://${HOST}:${port}/ (Ctrl+C to stop)`);
   });
 }

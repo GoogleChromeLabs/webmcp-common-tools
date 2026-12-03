@@ -1,10 +1,10 @@
 # Food & Dining (`food-and-dining`)
 
-Restaurant discovery, table reservations and delivery/pickup ordering. search_restaurants returns bookable slotIds when a date/time/party size is given and matching menu items for dish queries, so booking a table is two calls and ordering a dish is three (checkout is shared with commerce).
+Restaurant discovery, table reservations and delivery/pickup ordering. search_restaurants returns bookable slotIds when a date/time/party size is given and matching menu items for dish queries, so booking a table is two calls and ordering a dish is three.
 
 Examples: opentable.com, doordash.com, ubereats.com, yelp.com, tripadvisor.com. Schema.org: Restaurant, FoodEstablishment, Menu, MenuItem, FoodEstablishmentReservation, Order, OrderItem, Review.
 
-Extensions: Cart (Schema.org has no shopping-cart type; a food cart is a pre-Order collection of MenuItems from one restaurant (same concept as commerce's Cart).)
+Extensions: Cart (Schema.org has no shopping-cart type; a food cart is a pre-Order collection of MenuItems from one restaurant.); Checkout (No Schema.org type for an in-progress checkout session; it precedes an Order/OrderAction.)
 
 ## Tools
 
@@ -32,11 +32,11 @@ list_orders(query?: string, limit?: integer, cursor?: string) => { orders: FoodO
 // [RA] Live status of a delivery or pickup order: preparation stage, courier and estimated arrival or ready time. Omit orderId to track the user's current active order.
 track_order(orderId?: string) => { orderId: string, restaurantName?: string, orderStatus: "OrderProcessing"|"OrderInTransit"|"OrderPickupAvailable"|"OrderDelivered"|"OrderCancelled"|"OrderProblem", statusDetail?: string, estimatedArrival?: string, courier?: { name?: string, vehicle?: string }, trackingUrl?: string }
 
-// [W] Start checkout for the food cart and open the checkout page so the user can review address, tip and payment. Use deliveryMethod 'pickup' for pickup orders. Returns totals, delivery estimate and checkoutId. Does not charge the user. (shared: commerce#begin_checkout)
-begin_checkout(promoCode?: string, deliveryMethod?: "standard"|"express"|"pickup") => { checkoutId: string, subtotal?: number, shippingPrice?: number, tax?: number, totalPrice: number, priceCurrency: string, deliveryEstimate?: string, promoApplied?: boolean, savedPaymentAvailable?: boolean, checkoutUrl: string }
+// [W] Start checkout for the food cart and open the checkout page so the user can review address, tip and payment. Use deliveryMethod 'pickup' for pickup orders. Returns totals, delivery estimate and checkoutId. Does not charge the user.
+begin_checkout(promoCode?: string, deliveryMethod?: "delivery"|"pickup") => { checkoutId: string, subtotal?: number, deliveryFee?: number, tax?: number, totalPrice: number, priceCurrency: string, deliveryEstimate?: string, promoApplied?: boolean, savedPaymentAvailable?: boolean, checkoutUrl: string }
 
-// [WCA] Place the food order from a started checkout using the user's saved payment and address. Only call when the user explicitly asked to order; the browser will ask the user to confirm. (shared: commerce#place_order)
-place_order(checkoutId: string) => { orderId: string, orderNumber: string, orderStatus: "OrderProcessing"|"OrderPaymentDue"|"OrderProblem", totalPrice?: number, priceCurrency?: string, expectedArrivalUntil?: string }
+// [WCA] Place the food order from a started checkout using the user's saved payment and address. Only call when the user explicitly asked to order; the browser will ask the user to confirm.
+place_order(checkoutId: string) => { orderId: string, orderNumber: string, orderStatus: "OrderProcessing"|"OrderPaymentDue"|"OrderProblem", totalPrice?: number, priceCurrency?: string, estimatedArrival?: string }
 
 // [RA] List the user's table reservations (reservationType FoodEstablishmentReservation), soonest first, with status, time and whether they can still be cancelled. (shared: common#list_reservations)
 list_reservations(timeframe?: "upcoming"|"past"|"all", reservationType?: "LodgingReservation"|"FoodEstablishmentReservation"|"FlightReservation"|"TrainReservation"|"BusReservation"|"RentalCarReservation"|"TaxiReservation"|"EventReservation"|"Reservation", query?: string, limit?: integer) => { reservations: ReservationSummary[] }

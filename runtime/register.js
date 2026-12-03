@@ -20,9 +20,9 @@
 //   import { registerDomainTools } from 'webmcp-common-tools/runtime';
 //
 //   const controller = new AbortController();
-//   await registerDomainTools(document.modelContext, catalog, 'commerce', {
-//     search_products: async ({ query, maxPrice }, { signal }) => api.search(query, { maxPrice, signal }),
-//     add_to_cart: async ({ productId, variant, quantity }) => api.addToCart(productId, variant, quantity),
+//   await registerDomainTools(document.modelContext, catalog, 'lodging', {
+//     search_lodging: async ({ location, maxPrice }, { signal }) => api.search(location, { maxPrice, signal }),
+//     reserve_lodging: async ({ offerId, specialRequests }) => api.reserve(offerId, { specialRequests }),
 //   }, { signal: controller.signal });
 //   // controller.abort() unregisters all of them.
 //

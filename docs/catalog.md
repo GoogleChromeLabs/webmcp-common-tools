@@ -5,11 +5,11 @@
 | Domain | Tools | CUJs | Avg calls / CUJ | Tool-list tokens |
 |---|---:|---:|---:|---:|
 | [Common (cross-domain)](../domains/common/README.md) | 8 | 7 | 1.14 | 1143 |
-| [Commerce & Retail](../domains/commerce/README.md) | 11 | 9 | 2.00 | 1703 |
+| Commerce & Retail _(WIP: Coming soon)_ | — | — | — | — |
 | [Education & Online Learning](../domains/education/README.md) | 8 | 8 | 1.63 | 1410 |
 | [Events & Ticketing](../domains/events-and-ticketing/README.md) | 8 | 9 | 1.78 | 1444 |
 | [Banking & Investing](../domains/finance/README.md) | 11 | 9 | 1.67 | 1982 |
-| [Food & Dining](../domains/food-and-dining/README.md) | 11 | 6 | 2.33 | 1814 |
+| [Food & Dining](../domains/food-and-dining/README.md) | 11 | 6 | 2.33 | 1812 |
 | [Health & Pharmacy](../domains/health/README.md) | 10 | 8 | 1.63 | 1836 |
 | [Jobs & Careers](../domains/jobs/README.md) | 8 | 8 | 1.25 | 1413 |
 | [Local Services](../domains/local-services/README.md) | 8 | 7 | 1.71 | 1512 |
@@ -35,19 +35,9 @@
 - `get_reservation` — Get reservation details
 - `cancel_reservation` — Cancel reservation
 
-## [Commerce & Retail](../domains/commerce/README.md)
+## Commerce & Retail
 
-- `search_products` — Search products
-- `get_product` — Get product details
-- `add_to_cart` — Add to cart
-- `get_cart` — View cart
-- `update_cart_item` — Change cart item quantity
-- `begin_checkout` — Begin checkout
-- `place_order` — Place order
-- `list_orders` — List my orders
-- `track_order` — Track order
-- `return_order_items` — Return items
-- `cancel_order` — Cancel order
+_WIP: Coming soon._
 
 ## [Education & Online Learning](../domains/education/README.md)
 
@@ -94,8 +84,8 @@
 - `add_order_to_cart` — Reorder
 - `list_orders` — List my food orders
 - `track_order` — Track food order
-- `begin_checkout` — Begin food checkout _(shared: commerce#begin_checkout)_
-- `place_order` — Place food order _(shared: commerce#place_order)_
+- `begin_checkout` — Begin food checkout
+- `place_order` — Place food order
 - `list_reservations` — List my reservations _(shared: common#list_reservations)_
 - `cancel_reservation` — Cancel reservation _(shared: common#cancel_reservation)_
 

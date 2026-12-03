@@ -18,7 +18,7 @@
 // Run behavioral evals.
 //
 //   npm run eval -- --adapter golden                 # consistency check (CI)
-//   GEMINI_API_KEY=... npm run eval -- --adapter gemini --domain commerce
+//   GEMINI_API_KEY=... npm run eval -- --adapter gemini --domain lodging
 //   OPENAI_API_KEY=... npm run eval -- --adapter openai --model gpt-4.1-mini
 //   ANTHROPIC_API_KEY=... npm run eval -- --adapter anthropic
 //

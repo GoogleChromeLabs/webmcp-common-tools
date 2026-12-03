@@ -1,6 +1,6 @@
 ---
 name: webmcp-tools
-description: Design and implement WebMCP tools (document.modelContext.registerTool) for a website using a catalog of recommended, Schema.org-aligned tool definitions for common business domains (commerce, lodging, dining, travel, finance, media, news, social, jobs, real estate, health, and more). Use when adding agent/WebMCP support to a site, naming or reviewing WebMCP tools, or writing evals for agent tool calling.
+description: Design and implement WebMCP tools (document.modelContext.registerTool) for a website using a catalog of recommended, Schema.org-aligned tool definitions for common business domains (lodging, dining, travel, finance, media, news, social, jobs, real estate, health, and more). Use when adding agent/WebMCP support to a site, naming or reviewing WebMCP tools, or writing evals for agent tool calling.
 ---
 
 # WebMCP tools skill
@@ -13,11 +13,13 @@ Help a website owner expose the right WebMCP tools — standard names, lean sche
 * Full definitions with JSON Schemas and examples: `dist/catalog.json` in the repo (package `webmcp-common-tools`), or `domains/<id>/domain.json`.
 * Principles: `docs/design-principles.md`, naming: `docs/naming.md`, graph model: `docs/graph-model.md`, evals: `docs/evals.md`.
 
-Available domains: common, commerce, food-and-dining, lodging, transportation, events-and-ticketing, media-streaming, news-and-publishing, social-and-messaging, finance, productivity, jobs, real-estate, health, local-services, education, search-and-reference, weather, shipping-and-logistics.
+Available domains: common, food-and-dining, lodging, transportation, events-and-ticketing, media-streaming, news-and-publishing, social-and-messaging, finance, productivity, jobs, real-estate, health, local-services, education, search-and-reference, weather, shipping-and-logistics.
+
+Commerce & Retail (`commerce`): WIP, coming soon. There are no catalog tools for it yet.
 
 ## Workflow
 
-1. **Identify domains.** From the site's purpose and primary pages, pick 1–3 domains (e.g. a hotel chain = `lodging`; a marketplace with delivery = `commerce` + `food-and-dining`). Always include relevant `common` tools (help search, current page, support).
+1. **Identify domains.** From the site's purpose and primary pages, pick 1–3 domains (e.g. a hotel chain = `lodging`; a restaurant marketplace with table booking and delivery = `food-and-dining`; a travel site = `transportation` + `lodging`). Always include relevant `common` tools (help search, current page, support).
 2. **Read the references** for those domains only (keep context small).
 3. **List the site's top CUJs** (5–10). Map each to a catalog CUJ; note journeys the catalog lacks.
 4. **Select tools.** Take only tools that serve those CUJs. Keep catalog names, param names and `…Id` spellings **unchanged** — consistency across sites is what lets agents generalize. Drop optional params the site can't support; don't rename.
@@ -29,15 +31,15 @@ Available domains: common, commerce, food-and-dining, lodging, transportation, e
    import catalog from 'webmcp-common-tools/catalog.json' with { type: 'json' };
    import { registerDomainTools, ToolError } from 'webmcp-common-tools/runtime';
 
-   await registerDomainTools(document.modelContext, catalog, 'commerce', {
-     search_products: async ({ query, maxPrice, sort, limit = 10 }, { signal }) => {
-       const r = await fetch(`/api/search?${new URLSearchParams({ q: query, max: maxPrice ?? '', sort: sort ?? '', limit })}`, { signal });
-       return toProductSummaries(await r.json()); // map to the catalog outputSchema
+   await registerDomainTools(document.modelContext, catalog, 'lodging', {
+     search_lodging: async ({ location, checkinTime, checkoutTime, maxPrice, sort, limit = 10 }, { signal }) => {
+       const r = await fetch(`/api/search?${new URLSearchParams({ q: location, in: checkinTime ?? '', out: checkoutTime ?? '', max: maxPrice ?? '', sort: sort ?? '', limit })}`, { signal });
+       return toLodgingSummaries(await r.json()); // map to the catalog outputSchema
      },
-     add_to_cart: async ({ productId, variant, quantity = 1 }) => {
-       const res = await cartApi.add(productId, variant, quantity);
-       if (res.outOfStock) throw new ToolError('OUT_OF_STOCK', `Not available in ${JSON.stringify(variant)}; try ${res.alternatives.join(', ')}`, { field: 'variant' });
-       return { cart: toCartSummary(res.cart) };
+     reserve_lodging: async ({ offerId, specialRequests }) => {
+       const res = await bookingApi.reserve(offerId, { specialRequests });
+       if (res.soldOut) throw new ToolError('UNAVAILABLE', `Offer ${offerId} is no longer available; search again for current offers`, { field: 'offerId' });
+       return { reservation: toReservationSummary(res.reservation), confirmationNumber: res.confirmationNumber };
      },
    });
    ```

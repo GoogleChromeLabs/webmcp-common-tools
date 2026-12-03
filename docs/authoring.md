@@ -7,7 +7,7 @@ Each domain lives in `domains/<id>/` with two hand-written files:
 
 `README.md` in the same folder is **generated** (`npm run generate`); never edit it by hand.
 
-Use [`domains/commerce`](../domains/commerce/domain.json) and [`domains/common`](../domains/common/domain.json) as the reference implementations. Read [naming.md](naming.md), [design-principles.md](design-principles.md) and [graph-model.md](graph-model.md) first.
+Use [`domains/lodging`](../domains/lodging/domain.json) and [`domains/common`](../domains/common/domain.json) as the reference implementations. Read [naming.md](naming.md), [design-principles.md](design-principles.md) and [graph-model.md](graph-model.md) first.
 
 ## `domain.json`
 
@@ -43,7 +43,7 @@ Use [`domains/commerce`](../domains/commerce/domain.json) and [`domains/common`]
 | `examples` | ✓ | ≥ 1 `{ input, output }`; both must validate. Used in docs and as eval mocks. |
 
 Schema refs: `{ "$ref": "#/entities/Name" }` or `{ "$ref": "common#/entities/PriceSpecification" }`.
-Tool refs: `{ "$ref": "common#list_reservations" }` (optionally override `title` / `description`). Only reference `common` or `commerce` tools.
+Tool refs: `{ "$ref": "common#list_reservations" }` (optionally override `title` / `description`). Only reference `common` tools.
 
 ### CUJ object
 

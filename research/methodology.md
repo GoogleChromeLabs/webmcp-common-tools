@@ -82,7 +82,7 @@ Counts include every appearance in `domains[]` (primary or secondary); the
 
 | Domain id | Origins | Primary | Example origins |
 | --- | ---: | ---: | --- |
-| `commerce` | 19 | 11 | amazon.com, ebay.com, walmart.com, etsy.com, target.com |
+| `commerce` (WIP: Coming soon) | 19 | 11 | amazon.com, ebay.com, walmart.com, etsy.com, target.com |
 | `food-and-dining` | 7 | 4 | doordash.com, ubereats.com, opentable.com, instacart.com |
 | `lodging` | 5 | 5 | booking.com, airbnb.com, expedia.com, marriott.com |
 | `transportation` | 5 | 3 | united.com, delta.com, uber.com, expedia.com |
