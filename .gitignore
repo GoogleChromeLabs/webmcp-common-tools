@@ -1,6 +1,7 @@
 node_modules/
 vendor/.cache/
 reports/evals-*.json
+.evals/
 .DS_Store
 *.log
 .env

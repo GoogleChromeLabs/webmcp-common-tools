@@ -15,140 +15,284 @@
  * limitations under the License.
  */
 
-// Run behavioral evals.
+// Run domain evals directly through `webmcp-evals local`.
+// Resolves `domain.json` `$ref` schemas and inherits default tool mocks from
+// `examples[0].output`, then delegates execution and reporting to `webmcp-evals`.
 //
-//   npm run eval -- --adapter golden                 # consistency check (CI)
-//   GEMINI_API_KEY=... npm run eval -- --adapter gemini --domain lodging
-//   OPENAI_API_KEY=... npm run eval -- --adapter openai --model gpt-4.1-mini
-//   ANTHROPIC_API_KEY=... npm run eval -- --adapter anthropic
-//
-// Flags: --domain a,b  --case <id-prefix>  --model <name>  --out <report.md>  --quiet
-import { writeFile, mkdir } from 'node:fs/promises';
+// Usage:
+//   GEMINI_API_KEY=... npm run eval -- --domain lodging --model google:gemini-3.5-flash-lite
+//   OPENAI_API_KEY=... npm run eval -- --domain weather --model openai:gpt-4.1-mini
+//   ANTHROPIC_API_KEY=... npm run eval -- --domain lodging --model anthropic:claude-sonnet-4-5
+//   npm run eval -- --backend ollama --model qwen2.5:14b --domain weather
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { listDomainIds, loadCatalog, ROOT } from '../lib/load.mjs';
-import { runCase } from '../lib/eval-runner.mjs';
-import { parseCli, red, green, dim, bold } from '../lib/cli.mjs';
+import { parseCli, red, dim } from '../lib/cli.mjs';
 
-const ADAPTERS = {
-  golden: () => import('../lib/adapters/golden.mjs'),
-  gemini: () => import('../lib/adapters/gemini.mjs'),
-  openai: () => import('../lib/adapters/openai.mjs'),
-  anthropic: () => import('../lib/adapters/anthropic.mjs'),
-};
+export const DEFAULT_TODAY = '2026-09-30';
+export const WEBMCP_BACKENDS = new Set(['vercel', 'gemini', 'ollama']);
 
-const known = await listDomainIds();
-const args = parseCli(
-  {
-    domain: { type: 'string' },
-    adapter: { type: 'string', default: 'golden' },
-    model: { type: 'string' },
-    case: { type: 'string' },
-    out: { type: 'string' },
-    concurrency: { type: 'string', default: '4' },
-    quiet: { type: 'boolean', default: false },
-  },
-  known,
-);
-
-if (!Object.hasOwn(ADAPTERS, args.adapter)) {
-  console.error(`Unknown adapter "${args.adapter}". Known: ${Object.keys(ADAPTERS).join(', ')}`);
-  process.exit(2);
-}
-if (args.case !== undefined && !/^[a-z0-9-]+$/.test(args.case)) {
-  console.error('--case must be a kebab-case id prefix');
-  process.exit(2);
-}
-if (args.model !== undefined && !/^[A-Za-z0-9._:\/-]{1,80}$/.test(args.model)) {
-  console.error('--model contains unsupported characters');
-  process.exit(2);
-}
-let outFile;
-if (args.out !== undefined) {
-  // Reports may only be written inside the repo's reports/ directory.
-  const reportsDir = path.join(ROOT, 'reports');
-  outFile = path.resolve(reportsDir, path.basename(args.out));
-  if (!outFile.startsWith(reportsDir + path.sep) || !outFile.endsWith('.md')) {
-    console.error('--out must be a .md file name (written under reports/)');
-    process.exit(2);
-  }
-}
-
-const { default: adapterFactory } = await ADAPTERS[args.adapter]();
-const adapter = typeof adapterFactory === 'function' ? adapterFactory({ model: args.model }) : adapterFactory;
-const { domains, diagnostics } = await loadCatalog();
-const loadErrors = diagnostics.filter((d) => d.level === 'error');
-if (loadErrors.length) {
-  console.error(red(`Catalog has ${loadErrors.length} load error(s); run npm run validate.`));
-  process.exit(1);
-}
-
-const jobs = [];
-for (const id of args.domains) {
-  const domain = domains.get(id);
-  for (const c of domain?.evals ?? []) if (!args.case || c.id.startsWith(args.case)) jobs.push({ domain, c });
-}
-
-const results = new Array(jobs.length);
-let next = 0;
-const workers = Array.from({ length: args.adapter === 'golden' ? 1 : Math.max(1, Math.min(16, Number(args.concurrency) || 4)) }, async () => {
-  while (next < jobs.length) {
-    const i = next++;
-    const { domain, c } = jobs[i];
-    results[i] = { domain: domain.id, ...(await runCase(domain, c, adapter)) };
-    const r = results[i];
-    if (!args.quiet || !r.pass) {
-      console.log(`${r.pass ? green('PASS') : red('FAIL')} ${r.id} ${dim(`${r.callsMade}/${r.expectedCalls} calls`)}`);
-      for (const reason of r.reasons) console.log(`     ${dim('-')} ${reason}`);
+/** Strip draft-2020-12 keywords that some provider tool-schema compilers reject. */
+export function portableSchema(schema) {
+  const drop = new Set(['$schema', '$id', 'examples', '$defs', 'default']);
+  const walk = (s) => {
+    if (Array.isArray(s)) return s.map(walk);
+    if (!s || typeof s !== 'object') return s;
+    const out = {};
+    for (const [k, v] of Object.entries(s)) {
+      if (drop.has(k)) continue;
+      if (k === 'properties' && v && typeof v === 'object') {
+        out[k] = Object.fromEntries(Object.entries(v).map(([pk, pv]) => [pk, walk(pv)]));
+      } else {
+        out[k] = walk(v);
+      }
     }
-  }
-});
-await Promise.all(workers);
+    return out;
+  };
+  return walk(schema);
+}
 
-// Summary by domain.
-const byDomain = Map.groupBy(results, (r) => r.domain);
-const rows = [];
-for (const [domain, list] of byDomain) {
-  const n = list.length;
-  const pass = list.filter((r) => r.pass).length;
-  const avg = (f) => list.reduce((s, r) => s + f(r), 0) / n;
-  rows.push({
-    domain,
-    n,
-    pass,
-    passRate: pass / n,
-    efficiency: avg((r) => r.efficiency),
-    argAccuracy: avg((r) => r.argAccuracy),
-    inputTokens: list.reduce((s, r) => s + (r.usage.inputTokens ?? 0), 0),
-    outputTokens: list.reduce((s, r) => s + (r.usage.outputTokens ?? 0), 0),
+/** Convert a resolved domain into `webmcp-evals`'s `{ tools: [...] }` schema format. */
+export function toWebmcpEvalsSchema(domain) {
+  return {
+    tools: domain.tools.map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      inputSchema: portableSchema(tool.inputSchema),
+      outputSchema: tool.outputSchema ? portableSchema(tool.outputSchema) : null,
+      ...(tool.annotations ? { annotations: tool.annotations } : {}),
+    })),
+  };
+}
+
+/** Build the domain-level system prompt passed via `--system-prompt-file`. */
+export function domainSystemPrompt(domain) {
+  return [
+    `You are a browser agent acting for a signed-in user on a website (${domain.name}). The website exposes WebMCP tools.`,
+    'Fulfill the request using the fewest tool calls. Prefer information already returned by earlier calls over new calls.',
+    'If a required detail is missing or ambiguous, ask the user a short clarifying question instead of guessing.',
+    'Never perform consequential actions (purchases, cancellations, sending, publishing, payments) unless the user explicitly asked for that action.',
+    'If the request is unrelated to this website, answer directly without calling tools.',
+  ].join('\n');
+}
+
+function attachDefaultMocks(nodes, mocks) {
+  if (!Array.isArray(nodes)) return nodes;
+  return nodes.map((node) => {
+    if (Array.isArray(node.unordered)) return { unordered: attachDefaultMocks(node.unordered, mocks) };
+    if (Array.isArray(node.ordered)) return { ordered: attachDefaultMocks(node.ordered, mocks) };
+    const copy = structuredClone(node);
+    if (copy.mockOutput === undefined && Object.prototype.hasOwnProperty.call(mocks, copy.functionName)) {
+      copy.mockOutput = structuredClone(mocks[copy.functionName]);
+    }
+    return copy;
   });
 }
-const total = results.length;
-const passed = results.filter((r) => r.pass).length;
-const pct = (x) => `${Math.round(x * 100)}%`;
 
-console.log(bold(`\n${args.adapter}${adapter.model ? ` (${adapter.model})` : ''}: ${passed}/${total} passed`));
-for (const r of rows) {
-  console.log(`  ${r.domain.padEnd(24)} ${String(r.pass).padStart(3)}/${String(r.n).padEnd(3)} pass ${pct(r.passRate).padStart(4)}  eff ${pct(r.efficiency).padStart(4)}  args ${pct(r.argAccuracy).padStart(4)}${r.inputTokens ? `  tok ${r.inputTokens}/${r.outputTokens}` : ''}`);
+/**
+ * Prepare native `domains/<id>/evals.json` cases for `webmcp-evals local`:
+ * strips catalog-only metadata (`category`, `cuj`, `context.note`), fills default
+ * `context.today`, and inherits default tool mocks from `examples[0].output`.
+ */
+export function prepareWebmcpEvalsSuite(domain, cases = domain.evals) {
+  const defaultMocks = {};
+  for (const tool of domain.tools) {
+    const out = tool.examples?.[0]?.output;
+    if (out !== undefined) defaultMocks[tool.name] = structuredClone(out);
+  }
+  return cases.map((c) => {
+    const mocks = { ...defaultMocks, ...(c.mocks ? structuredClone(c.mocks) : {}) };
+    const context = {
+      today: c.context?.today ?? DEFAULT_TODAY,
+      ...(c.context?.page ? { page: structuredClone(c.context.page) } : {}),
+    };
+    const { category: _cat, cuj: _cuj, context: _ctx, expectedCall, mocks: _m, ...rest } = c;
+    return {
+      ...structuredClone(rest),
+      context,
+      expectedCall: expectedCall === null ? null : attachDefaultMocks(expectedCall, mocks),
+      ...(Object.keys(mocks).length ? { mocks } : {}),
+    };
+  });
 }
 
-if (outFile) {
-  const lines = [
-    `# Eval report — ${args.adapter}${adapter.model ? ` (${adapter.model})` : ''}`,
-    '',
-    `${passed}/${total} cases passed.`,
-    '',
-    '| Domain | Cases | Pass | Pass rate | Call efficiency | Arg accuracy | Input tokens | Output tokens |',
-    '|---|---:|---:|---:|---:|---:|---:|---:|',
-    ...rows.map((r) => `| ${r.domain} | ${r.n} | ${r.pass} | ${pct(r.passRate)} | ${pct(r.efficiency)} | ${pct(r.argAccuracy)} | ${r.inputTokens} | ${r.outputTokens} |`),
-    '',
-    '## Failures',
-    '',
-    ...results.filter((r) => !r.pass).flatMap((r) => [`- **${r.id}** — ${r.reasons.join('; ')}`, `  - trajectory: \`${r.trajectory.map((t) => t.tool).join(' → ') || '(none)'}\``]),
-    '',
+/** Resolve local `node_modules/.bin/webmcp-evals`, falling back to `npx --yes webmcp-evals`. */
+export function resolveWebmcpEvalsBin(root = ROOT) {
+  const localBin = path.join(root, 'node_modules', '.bin', 'webmcp-evals');
+  if (existsSync(localBin)) return { command: localBin, prefixArgs: [] };
+  return { command: 'npx', prefixArgs: ['--yes', 'webmcp-evals'] };
+}
+
+/** Build the argv array passed to `webmcp-evals local`. */
+export function buildWebmcpEvalsArgs({
+  prefixArgs = [],
+  backend = 'vercel',
+  model,
+  schemaPath,
+  evalsPath,
+  promptPath,
+  outDir,
+  concurrency = 4,
+  runs = 1,
+  maxSteps = 8,
+  open = false,
+  analyze = false,
+}) {
+  const cliArgs = [
+    ...prefixArgs,
+    'local',
+    '-b',
+    backend,
+    '-t',
+    schemaPath,
+    '-e',
+    evalsPath,
+    '--system-prompt-file',
+    promptPath,
+    '--today',
+    DEFAULT_TODAY,
+    '-c',
+    String(concurrency),
+    '-r',
+    String(runs),
+    '-o',
+    outDir,
+    '--reporter',
+    'console',
+    'html',
+    'json',
   ];
-  await mkdir(path.dirname(outFile), { recursive: true });
-  await writeFile(outFile, lines.join('\n'));
-  console.log(dim(`\nWrote ${path.relative(ROOT, outFile)}`));
+  if (model) cliArgs.push('-m', model);
+  if (maxSteps !== undefined) cliArgs.push('--max-steps', String(maxSteps));
+  if (open) cliArgs.push('--open');
+  if (analyze) cliArgs.push('--analyze');
+  return cliArgs;
 }
 
-process.exit(passed === total ? 0 : 1);
+function runInherited(command, args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd: ROOT, stdio: 'inherit' });
+    child.on('error', reject);
+    child.on('close', (code) => resolve(code ?? 1));
+  });
+}
+
+async function main() {
+  const known = await listDomainIds();
+  const args = parseCli(
+    {
+      domain: { type: 'string' },
+      backend: { type: 'string', default: 'vercel' },
+      model: { type: 'string' },
+      case: { type: 'string' },
+      runs: { type: 'string', default: '1' },
+      'max-steps': { type: 'string', default: '8' },
+      concurrency: { type: 'string', default: '4' },
+      'report-dir': { type: 'string', default: 'reports' },
+      open: { type: 'boolean', default: false },
+      analyze: { type: 'boolean', default: false },
+    },
+    known,
+  );
+
+  if (!WEBMCP_BACKENDS.has(args.backend)) {
+    console.error(`Unknown --backend "${args.backend}". Valid: ${[...WEBMCP_BACKENDS].join(', ')}`);
+    process.exit(2);
+  }
+
+  const parsePositiveInt = (raw, flag) => {
+    if (!/^[1-9]\d*$/.test(String(raw))) {
+      console.error(`${flag} must be a positive integer`);
+      process.exit(2);
+    }
+    return Number.parseInt(raw, 10);
+  };
+
+  const runs = parsePositiveInt(args.runs, '--runs');
+  const maxSteps = parsePositiveInt(args['max-steps'], '--max-steps');
+  const concurrency = parsePositiveInt(args.concurrency, '--concurrency');
+
+  if (args.case !== undefined && !/^[a-z0-9-]+$/.test(args.case)) {
+    console.error('--case must match /^[a-z0-9-]+$/');
+    process.exit(2);
+  }
+
+  if (args.model !== undefined && !/^[A-Za-z0-9._:/-]+$/.test(args.model)) {
+    console.error('--model contains unsupported characters');
+    process.exit(2);
+  }
+
+  const evalsRoot = path.resolve(ROOT, '.evals');
+  const reportRoot = path.resolve(evalsRoot, args['report-dir']);
+  if (!args['report-dir'] || !reportRoot.startsWith(evalsRoot + path.sep)) {
+    console.error('--report-dir must be a relative path inside .evals/');
+    process.exit(2);
+  }
+
+  const { domains, diagnostics } = await loadCatalog();
+  const loadErrors = diagnostics.filter((d) => d.level === 'error');
+  if (loadErrors.length) {
+    console.error(red(`Catalog has ${loadErrors.length} load error(s); run npm run validate.`));
+    process.exit(1);
+  }
+
+  const { command, prefixArgs } = resolveWebmcpEvalsBin();
+  let matchedCases = 0;
+  let failed = false;
+
+  for (const id of args.domains) {
+    const domain = domains.get(id);
+    const cases = (domain?.evals ?? []).filter((c) => !args.case || c.name.startsWith(args.case));
+    if (!cases.length) continue;
+    matchedCases += cases.length;
+
+    const workDir = await mkdtemp(path.join(os.tmpdir(), `webmcp-evals-${id}-`));
+    const outDir = path.join(reportRoot, id);
+    await mkdir(outDir, { recursive: true });
+
+    try {
+      const schemaPath = path.join(workDir, 'schema.json');
+      const evalsPath = path.join(workDir, 'evals.json');
+      const promptPath = path.join(workDir, 'system-prompt.txt');
+      await writeFile(schemaPath, `${JSON.stringify(toWebmcpEvalsSchema(domain), null, 2)}\n`);
+      await writeFile(evalsPath, `${JSON.stringify(prepareWebmcpEvalsSuite(domain, cases), null, 2)}\n`);
+      await writeFile(promptPath, `${domainSystemPrompt(domain)}\n`);
+
+      console.log(dim(`\n=== ${id} (${cases.length} case(s)) ===`));
+      const cliArgs = buildWebmcpEvalsArgs({
+        prefixArgs,
+        backend: args.backend,
+        model: args.model,
+        schemaPath,
+        evalsPath,
+        promptPath,
+        outDir,
+        concurrency,
+        runs,
+        maxSteps,
+        open: args.open,
+        analyze: args.analyze,
+      });
+
+      const code = await runInherited(command, cliArgs);
+      if (code !== 0) failed = true;
+    } finally {
+      await rm(workDir, { recursive: true, force: true });
+    }
+  }
+
+  if (!matchedCases) {
+    console.error(args.case ? `No eval cases matched --case "${args.case}".` : 'No eval cases matched.');
+    process.exit(2);
+  }
+
+  if (failed) process.exit(1);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await main();
+}

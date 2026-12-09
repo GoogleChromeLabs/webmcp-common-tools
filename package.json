@@ -31,7 +31,7 @@
     "refresh:origins": "node scripts/refresh-origins.mjs",
     "serve": "npm run generate && node scripts/serve.mjs",
     "test": "node --test \"test/*.test.mjs\"",
-    "check": "node scripts/validate.mjs && node scripts/analyze.mjs --strict && node scripts/generate.mjs --check && node scripts/eval.mjs --adapter golden --quiet && node --test \"test/*.test.mjs\""
+    "check": "node scripts/validate.mjs && node scripts/analyze.mjs --strict && node scripts/generate.mjs --check && node --test \"test/*.test.mjs\""
   },
   "keywords": [
     "webmcp",
@@ -41,5 +41,8 @@
     "schema.org",
     "tools",
     "evals"
-  ]
+  ],
+  "devDependencies": {
+    "webmcp-evals": "^0.2.0"
+  }
 }

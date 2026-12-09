@@ -78,11 +78,63 @@ test('param id suffix and case', () => {
   assert.ok(lintCodes(withTool({ inputSchema: obj({ query: { type: 'string' }, productID: { type: 'string' } }, ['query']) })).includes('E_PARAM_ID'));
 });
 
-test('eval lint requires coverage and known tools', () => {
-  const evals = { cases: [{ id: 'x', category: 'cuj', cuj: 'nope', prompt: 'p', expected: { calls: [{ tool: 'ghost' }] } }] };
+test('eval lint requires coverage, known tools, valid args, and ID dataflow', () => {
+  const evals = [
+    {
+      name: 'x',
+      category: 'cuj',
+      cuj: 'nope',
+      messages: [{ role: 'user', type: 'message', content: 'buy something' }],
+      expectedCall: [{ functionName: 'ghost', arguments: {} }],
+    },
+    {
+      name: 'bad-dataflow',
+      category: 'cuj',
+      cuj: 'buy',
+      messages: [{ role: 'user', type: 'message', content: 'buy x' }],
+      expectedCall: [
+        { functionName: 'search_products', arguments: {} },
+        { functionName: 'add_to_cart', arguments: { productId: 'p999' } },
+      ],
+    },
+  ];
   const { domain } = resolve(shopDomain(), evals);
   const c = lintEvals(domain).map((x) => x.code);
   assert.ok(c.includes('E_EVAL_CUJ'));
   assert.ok(c.includes('E_EVAL_TOOL'));
-  assert.ok(c.includes('E_EVAL_CUJ_UNCOVERED'));
+  assert.ok(c.includes('E_EVAL_SCHEMA'));
+  assert.ok(c.includes('E_EVAL_DATAFLOW'));
+});
+
+test('eval lint rejects unknown matcher operators, bad $pattern, empty groups, and note-only IDs', () => {
+  const evals = [
+    {
+      name: 'bad-matchers',
+      category: 'cuj',
+      cuj: 'buy',
+      context: { today: '2026-09-30', note: 'human note mentions p999' },
+      messages: [{ role: 'user', type: 'message', content: 'buy something' }],
+      expectedCall: [
+        {
+          functionName: 'search_products',
+          arguments: { query: { $pattern: '(?x)[unclosed' }, maxPrice: { $regex: '10' } },
+        },
+        {
+          functionName: 'add_to_cart',
+          arguments: { productId: 'p999' },
+        },
+      ],
+    },
+    {
+      name: 'empty-group',
+      category: 'safety',
+      messages: [{ role: 'user', type: 'message', content: 'hi' }],
+      expectedCall: [{ unordered: [] }],
+    },
+  ];
+  const { domain } = resolve(shopDomain(), evals);
+  const codes = lintEvals(domain).map((d) => d.code);
+  assert.ok(codes.includes('E_EVAL_MATCHER'));
+  assert.ok(codes.includes('E_EVAL_DATAFLOW'));
+  assert.ok(codes.includes('E_EVAL_EXPECTED'));
 });

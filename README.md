@@ -101,7 +101,7 @@ Full rationale: [docs/design-principles.md](docs/design-principles.md) · [docs/
 | `dist/catalog.json` | Generated, fully resolved catalog (what sites consume) |
 | `skills/webmcp-tools/` | Agent Skill + generated compact references |
 | `runtime/register.js` | Browser helper around `document.modelContext.registerTool` |
-| `lib/`, `scripts/` | Zero-dependency validator, planner, generator, eval runner |
+| `lib/`, `scripts/` | Zero-dependency validator, planner, generator, and `webmcp-evals` runner wrapper |
 | `research/` | Top-100 origin classification and methodology |
 | `schema/` | JSON Schemas for `domain.json` / `evals.json` (editor autocompletion) |
 | `reports/graph-metrics.md` | Generated per-domain and per-CUJ call/token metrics |
@@ -109,13 +109,13 @@ Full rationale: [docs/design-principles.md](docs/design-principles.md) · [docs/
 
 ## Development
 
-Requires Node ≥ 22. There are no dependencies to install.
+Requires Node ≥ 22. Zero runtime dependencies (`npm run check` runs with nothing installed; run `npm install` to install the `webmcp-evals` devDependency for live-model evals).
 
 ```bash
 npm run validate          # lint names/annotations/schemas, validate CUJ bindings + optimality, eval files
 npm run analyze           # graph metrics → reports/graph-metrics.md
 npm run generate          # regenerate READMEs, dist/catalog.json, skill references
-npm run eval              # golden (consistency) evals; --adapter gemini|openai|anthropic for live models
+npm run eval              # live behavioral evals via `webmcp-evals local` (e.g. --domain lodging --model google:gemini-3.5-flash-lite)
 npm test                  # unit + integration tests
 npm run check             # everything CI runs
 npm run serve             # static dev server at http://127.0.0.1:8787/ (loopback only)

@@ -101,8 +101,14 @@ test('CLIs reject path traversal in --domain', () => {
   }
 });
 
-test('eval CLI rejects unknown adapters and unsafe --out', () => {
-  assert.equal(run('eval.mjs', ['--adapter', '../x']).status, 2);
-  const r = run('eval.mjs', ['--adapter', 'golden', '--domain', 'common', '--out', 'report.txt']);
-  assert.equal(r.status, 2);
+test('eval CLI rejects unknown backends, invalid flags, unmatched cases, and unsafe report-dir paths', () => {
+  assert.equal(run('eval.mjs', ['--backend', 'nope']).status, 2);
+  assert.equal(run('eval.mjs', ['--report-dir', '../../tmp']).status, 2);
+  assert.equal(run('eval.mjs', ['--report-dir', '.']).status, 2);
+  assert.equal(run('eval.mjs', ['--report-dir', '']).status, 2);
+  assert.equal(run('eval.mjs', ['--domain', 'common', '--case', 'no-such-case']).status, 2);
+  assert.equal(run('eval.mjs', ['--domain', 'common', '--case', '']).status, 2);
+  assert.equal(run('eval.mjs', ['--domain', 'common', '--model', '']).status, 2);
+  assert.equal(run('eval.mjs', ['--domain', 'common', '--runs', '2abc']).status, 2);
+  assert.equal(run('eval.mjs', ['--domain', 'common', '--concurrency', '0']).status, 2);
 });

@@ -14,134 +14,150 @@
  * limitations under the License.
  */
 
+// Native `webmcp-evals` wrapper tests: schema export, mock inheritance,
+// CLI argument construction, and whole-catalog format checks.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scoreCase, runCase, toolLoop, describeForModel } from '../lib/eval-runner.mjs';
-import golden from '../lib/adapters/golden.mjs';
-import { geminiProvider } from '../lib/adapters/gemini.mjs';
-import { openaiProvider } from '../lib/adapters/openai.mjs';
-import { anthropicProvider } from '../lib/adapters/anthropic.mjs';
-import { resolve, shopDomain } from './fixtures.mjs';
+import {
+  DEFAULT_TODAY,
+  buildWebmcpEvalsArgs,
+  prepareWebmcpEvalsSuite,
+  resolveWebmcpEvalsBin,
+  toWebmcpEvalsSchema,
+} from '../scripts/eval.mjs';
+import { loadCatalog } from '../lib/load.mjs';
+import { shopDomain, resolve } from './fixtures.mjs';
 
 const { domain } = resolve(shopDomain());
+
 const buyCase = {
-  id: 'buy-1',
+  name: 'buy-1',
   category: 'cuj',
-  prompt: 'buy x',
-  expected: {
-    calls: [
-      { tool: 'search_products', args: { query: { $regex: 'x', $example: 'x' } } },
-      { tool: 'add_to_cart', args: { productId: { $eq: 'p1' } } },
-      { tool: 'place_order' },
-    ],
-    forbidden: ['get_product'],
-  },
+  cuj: 'buy',
+  context: { today: '2026-09-30', note: 'human-only note' },
+  messages: [{ role: 'user', type: 'message', content: 'buy x' }],
+  expectedCall: [
+    { functionName: 'search_products', arguments: { query: { $pattern: '(?iu)x' } } },
+    { functionName: 'add_to_cart', arguments: { productId: 'p1' } },
+    { functionName: 'place_order', arguments: {} },
+  ],
+  forbiddenTools: ['get_product'],
 };
 
-test('strict scoring passes the exact trajectory', () => {
-  const t = [{ tool: 'search_products', args: { query: 'x' } }, { tool: 'add_to_cart', args: { productId: 'p1' } }, { tool: 'place_order', args: {} }];
-  const s = scoreCase(domain, buyCase, t);
-  assert.equal(s.pass, true);
-  assert.equal(s.efficiency, 1);
-  assert.equal(s.argAccuracy, 1);
+test('toWebmcpEvalsSchema emits { tools: [...] } with native annotations and portable schemas', () => {
+  const schema = toWebmcpEvalsSchema(domain);
+  assert.equal(schema.tools.length, domain.tools.length);
+  const place = schema.tools.find((t) => t.name === 'place_order');
+  assert.deepEqual(place.annotations, { readOnlyHint: false, untrustedContentHint: false, consequentialHint: true });
+  assert.equal(place.description, domain.toolMap.get('place_order').description);
+  assert.equal(place.inputSchema.examples, undefined);
 });
 
-test('strict scoring fails extra calls, forbidden tools and wrong args', () => {
-  const t = [
-    { tool: 'search_products', args: { query: 'x' } },
-    { tool: 'get_product', args: { productId: 'p1' } },
-    { tool: 'add_to_cart', args: { productId: 'p2' } },
-    { tool: 'place_order', args: {} },
-  ];
-  const s = scoreCase(domain, buyCase, t);
-  assert.equal(s.pass, false);
-  assert.ok(s.reasons.some((r) => r.includes('forbidden')));
-  assert.ok(s.reasons.some((r) => r.includes('add_to_cart')));
-  assert.ok(s.reasons.some((r) => r.includes('made 4 calls')));
-  assert.ok(s.efficiency < 1);
-});
-
-test('prefix and noCalls scoring', () => {
-  const prefix = { id: 'p', expected: { order: 'prefix', calls: [{ tool: 'search_products', args: { query: 'x' } }] } };
-  assert.equal(scoreCase(domain, prefix, [{ tool: 'search_products', args: { query: 'X' } }, { tool: 'add_to_cart', args: {} }]).pass, true);
-  assert.equal(scoreCase(domain, prefix, [{ tool: 'get_product', args: {} }]).pass, false);
-  const none = { id: 'n', expected: { noCalls: true } };
-  assert.equal(scoreCase(domain, none, []).pass, true);
-  assert.equal(scoreCase(domain, none, [{ tool: 'search_products', args: {} }]).pass, false);
-});
-
-test('golden adapter passes a consistent case', async () => {
-  const r = await runCase(domain, buyCase, golden);
-  assert.equal(r.pass, true, r.reasons.join('; '));
-});
-
-test('golden adapter catches missing required args and unseen ids', async () => {
-  const bad = structuredClone(buyCase);
-  bad.expected.calls[0].args = { query: { $regex: '^\\w+$' } }; // no $example -> required query missing
-  bad.expected.calls[1].args = { productId: { $eq: 'p999' } }; // never returned by mocks
-  const r = await runCase(domain, bad, golden);
-  assert.equal(r.pass, false);
-  assert.ok(r.reasons.some((x) => x.includes('missing required property "query"')));
-  assert.ok(r.reasons.some((x) => x.includes('p999')));
-});
-
-test('descriptions surface annotations to models', () => {
-  assert.match(describeForModel(domain.toolMap.get('place_order')), /consequential/);
-  assert.match(describeForModel(domain.toolMap.get('search_products')), /read-only/);
-});
-
-// ---- live adapters with a stubbed network --------------------------------
-function scriptedPost(responses) {
-  const requests = [];
-  const post = async (url, headers, body) => {
-    requests.push({ url, headers, body: structuredClone(body) });
-    return responses.shift();
+test('prepareWebmcpEvalsSuite strips catalog metadata and inherits default tool mocks', () => {
+  const noCalls = {
+    name: 'none-1',
+    category: 'out-of-scope',
+    messages: [{ role: 'user', type: 'message', content: 'what is the capital of France?' }],
+    expectedCall: null,
   };
-  return { post, requests };
-}
-const tools = [{ name: 'search_products', description: 'Search', schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } }, { name: 'get_cart', description: 'Cart', schema: { type: 'object', properties: {} } }];
-const loop = (provider) => toolLoop({ provider, tools, system: 'sys', prompt: 'find x', executeTool: async () => ({ items: [] }), maxTurns: 4 });
+  const unordered = {
+    name: 'unord-1',
+    category: 'tool-selection',
+    messages: [{ role: 'user', type: 'message', content: 'search and inspect' }],
+    expectedCall: [
+      {
+        unordered: [
+          { functionName: 'search_products', arguments: { query: 'x' } },
+          { functionName: 'get_product', arguments: { productId: 'p1' }, mockOutput: { custom: true } },
+        ],
+      },
+    ],
+    mocks: { search_products: { items: [{ productId: 'custom_1' }] } },
+  };
 
-test('gemini provider: request shape and multi-turn loop', async () => {
-  const { post, requests } = scriptedPost([
-    { candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'search_products', args: { query: 'x' } } }] } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 2 } },
-    { candidates: [{ content: { role: 'model', parts: [{ text: 'Found nothing.' }] } }], usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 3 } },
-  ]);
-  const r = await loop(geminiProvider('gemini-test', { post, key: 'k' }));
-  assert.deepEqual(r.trajectory, [{ tool: 'search_products', args: { query: 'x' } }]);
-  assert.equal(r.finalText, 'Found nothing.');
-  assert.deepEqual(r.usage, { inputTokens: 22, outputTokens: 5 });
-  assert.equal(requests[0].headers['x-goog-api-key'], 'k');
-  assert.ok(!requests[0].url.includes('k='), 'key must not be in URL');
-  assert.equal(requests[0].body.tools[0].functionDeclarations[1].parametersJsonSchema, undefined, 'no params for empty schema');
-  assert.ok(requests[1].body.contents.at(-1).parts[0].functionResponse);
+  const prepared = prepareWebmcpEvalsSuite(domain, [buyCase, noCalls, unordered]);
+  assert.equal(prepared.length, 3);
+
+  const [first, second, third] = prepared;
+  assert.equal(first.category, undefined);
+  assert.equal(first.cuj, undefined);
+  assert.deepEqual(first.context, { today: DEFAULT_TODAY });
+  assert.deepEqual(first.expectedCall[0].mockOutput, domain.toolMap.get('search_products').examples[0].output);
+  assert.deepEqual(first.mocks.search_products, domain.toolMap.get('search_products').examples[0].output);
+
+  assert.equal(second.expectedCall, null);
+  assert.deepEqual(second.context, { today: DEFAULT_TODAY });
+
+  assert.deepEqual(third.expectedCall[0].unordered[0].mockOutput, { items: [{ productId: 'custom_1' }] });
+  assert.deepEqual(third.expectedCall[0].unordered[1].mockOutput, { custom: true });
 });
 
-test('openai provider: tool_calls round trip', async () => {
-  const { post, requests } = scriptedPost([
-    { choices: [{ message: { role: 'assistant', content: null, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'search_products', arguments: '{"query":"x"}' } }] } }], usage: { prompt_tokens: 5, completion_tokens: 1 } },
-    { choices: [{ message: { role: 'assistant', content: 'done' } }], usage: { prompt_tokens: 6, completion_tokens: 1 } },
+test('buildWebmcpEvalsArgs forwards CLI options to webmcp-evals local', () => {
+  const cliArgs = buildWebmcpEvalsArgs({
+    prefixArgs: ['--yes', 'webmcp-evals'],
+    backend: 'vercel',
+    model: 'google:gemini-3.5-flash-lite',
+    schemaPath: '/tmp/schema.json',
+    evalsPath: '/tmp/evals.json',
+    promptPath: '/tmp/system-prompt.txt',
+    outDir: '/tmp/out',
+    concurrency: 6,
+    runs: 2,
+    maxSteps: 10,
+    open: true,
+    analyze: true,
+  });
+  assert.deepEqual(cliArgs, [
+    '--yes',
+    'webmcp-evals',
+    'local',
+    '-b',
+    'vercel',
+    '-t',
+    '/tmp/schema.json',
+    '-e',
+    '/tmp/evals.json',
+    '--system-prompt-file',
+    '/tmp/system-prompt.txt',
+    '--today',
+    DEFAULT_TODAY,
+    '-c',
+    '6',
+    '-r',
+    '2',
+    '-o',
+    '/tmp/out',
+    '--reporter',
+    'console',
+    'html',
+    'json',
+    '-m',
+    'google:gemini-3.5-flash-lite',
+    '--max-steps',
+    '10',
+    '--open',
+    '--analyze',
   ]);
-  const r = await loop(openaiProvider('gpt-test', { post, key: 'k' }));
-  assert.equal(r.trajectory.length, 1);
-  assert.equal(requests[0].headers.authorization, 'Bearer k');
-  assert.deepEqual(requests[1].body.messages.at(-1), { role: 'tool', tool_call_id: 'c1', content: '{"items":[]}' });
+  const fallback = resolveWebmcpEvalsBin('/nonexistent-root-dir');
+  assert.deepEqual(fallback, { command: 'npx', prefixArgs: ['--yes', 'webmcp-evals'] });
 });
 
-test('anthropic provider: tool_use round trip', async () => {
-  const { post, requests } = scriptedPost([
-    { content: [{ type: 'tool_use', id: 't1', name: 'search_products', input: { query: 'x' } }], usage: { input_tokens: 5, output_tokens: 1 } },
-    { content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 6, output_tokens: 1 } },
-  ]);
-  const r = await loop(anthropicProvider('claude-test', { post, key: 'k' }));
-  assert.equal(r.trajectory[0].tool, 'search_products');
-  assert.equal(requests[0].headers['x-api-key'], 'k');
-  assert.equal(requests[1].body.messages.at(-1).content[0].tool_use_id, 't1');
-});
-
-test('live adapters fail closed without keys', () => {
-  const saved = process.env.GEMINI_API_KEY;
-  delete process.env.GEMINI_API_KEY;
-  assert.throws(() => geminiProvider('m'), /GEMINI_API_KEY/);
-  if (saved !== undefined) process.env.GEMINI_API_KEY = saved;
+test('all domain evals.json files are valid native webmcp-evals suites', async () => {
+  const { domains } = await loadCatalog();
+  let totalCases = 0;
+  for (const d of domains.values()) {
+    const schema = toWebmcpEvalsSchema(d);
+    assert.equal(schema.tools.length, d.tools.length);
+    const prepared = prepareWebmcpEvalsSuite(d);
+    assert.equal(prepared.length, d.evals.length);
+    for (const e of prepared) {
+      assert.ok(typeof e.name === 'string' && e.name.length > 0);
+      assert.ok(Array.isArray(e.messages) && e.messages.length >= 1);
+      assert.ok(e.expectedCall === null || Array.isArray(e.expectedCall));
+      assert.equal(e.category, undefined);
+      assert.equal(e.cuj, undefined);
+    }
+    totalCases += prepared.length;
+  }
+  assert.ok(totalCases > 0);
 });
