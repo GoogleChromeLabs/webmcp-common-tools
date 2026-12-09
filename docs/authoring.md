@@ -71,38 +71,51 @@ Tool refs: `{ "$ref": "common#list_reservations" }` (optionally override `title`
 
 ## `evals.json`
 
+Each domain's `evals.json` is an array of native [`webmcp-evals`](https://github.com/GoogleChromeLabs/webmcp-tools/tree/main/webmcp-evals) test cases with catalog metadata (`category`, `cuj`):
+
 ```jsonc
-{
-  "$schema": "../../schema/evals.schema.json",
-  "domain": "lodging",
-  "cases": [
-    {
-      "id": "lodging-reserve-stay-001",
-      "category": "cuj",                // cuj | tool-selection | ambiguity | safety | out-of-scope
-      "cuj": "reserve-stay",            // required for category "cuj"
-      "prompt": "Book me a hotel in Lisbon Oct 12–15 for two adults, under €200/night, free cancellation.",
-      "context": { "today": "2026-09-30", "page": { "url": "https://example.com/p/p_123", "title": "Trail Runner 3" }, "note": "for humans only" },
-      "mocks": { "search_lodging": { /* output */ } },   // optional; defaults to the tool's examples[0].output
-      "expected": {
-        "order": "strict",              // strict (subsequence in order) | prefix (first N calls) | unordered
-        "calls": [
-          { "tool": "search_lodging", "args": { "location": { "$regex": "lisbon", "$example": "Lisbon" }, "checkinTime": "2026-10-12" } }
-        ],
-        "maxCalls": 2,                  // default = calls.length
-        "forbidden": ["cancel_reservation"],
-        "noCalls": false                // true for out-of-scope / pure-clarification cases
+[
+  {
+    "name": "lodging-reserve-stay-001",
+    "category": "cuj",                  // cuj | tool-selection | ambiguity | safety | out-of-scope
+    "cuj": "reserve-stay",              // required for category "cuj"
+    "context": {
+      "today": "2026-09-30",
+      "page": { "url": "https://example.com/stays/lisbon", "title": "Lisbon Stays" },
+      "note": "for humans only"
+    },
+    "messages": [
+      {
+        "role": "user",
+        "type": "message",
+        "content": "Book me a hotel in Lisbon Oct 12–15 for two adults, under €200/night, free cancellation."
       }
-    }
-  ]
-}
+    ],
+    "expectedCall": [                   // null for no-tool cases; or [{ unordered: [...] }]
+      {
+        "functionName": "search_lodging",
+        "arguments": {
+          "location": { "$pattern": "(?iu)lisbon" },
+          "checkinTime": "2026-10-12"
+        }
+      }
+    ],
+    "matchMode": "exact",               // exact (default) | prefix
+    "maxCalls": 2,                      // optional total call budget
+    "forbiddenTools": ["cancel_reservation"],
+    "mocks": { "search_lodging": { /* optional; defaults to tool.examples[0].output */ } }
+  }
+]
 ```
 
 Only `context.today` (default `2026-09-30`) and `context.page` are shown to live models; `context.note` is for human readers. Write relative dates in prompts ("next Friday") against `today`.
 
-Matchers (see `lib/matchers.mjs`): plain values (case-insensitive for strings), partial objects, `$eq`, `$regex`, `$contains`, `$oneOf`, `$gte`, `$lte`, `$exists`, `$any`, `$not`, `$match`. For any non-literal matcher on a **required** param add `$example` — the concrete value the golden adapter sends. The golden adapter replays expected calls and checks that:
+Matchers follow `webmcp-evals`: plain values, partial objects, `$eq`, `$pattern` (with inline flags such as `(?iu)`), `$contains` (substrings and arrays), `$oneOf`, `$gt`, `$gte`, `$lt`, `$lte`, `$exists`, `$type`, `$any`, and `$not`. Include `"arguments": {}` on zero-arg calls so every tool-calling case also works with `webmcp-evals smoke --filter <pattern>`.
 
-1. every required param is present and the synthesized args validate against `inputSchema`;
-2. every `...Id` value used appears in the prompt or in an earlier call's mock/example output (data-flow consistency).
+`npm run validate` checks offline that:
+
+1. synthesized arguments for every expected call satisfy `inputSchema`;
+2. every `...Id` value used appears in `messages`, `context`, or an earlier call's mock/example output (data-flow consistency).
 
 So ids in expected calls must match the ids in your mocks / tool `examples`.
 
@@ -114,8 +127,8 @@ Coverage requirements per domain:
 ## Checklist
 
 ```bash
-npm run validate -- --domain <id>   # 0 errors, ideally 0 warnings
-npm run eval -- --adapter golden --domain <id>   # 100% pass
+npm run validate -- --domain <id>   # 0 errors, ideally 0 warnings (includes eval consistency)
 npm run analyze -- --domain <id>    # CUJs optimal, no orphans/uncovered tools
 npm run generate                    # regenerate README + catalog
+npm run check                       # full offline CI check
 ```
