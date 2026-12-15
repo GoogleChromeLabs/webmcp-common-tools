@@ -21,6 +21,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_TODAY,
   buildWebmcpEvalsArgs,
+  portableSchema,
   prepareWebmcpEvalsSuite,
   resolveWebmcpEvalsBin,
   toWebmcpEvalsSchema,
@@ -51,6 +52,33 @@ test('toWebmcpEvalsSchema emits { tools: [...] } with native annotations and por
   assert.deepEqual(place.annotations, { readOnlyHint: false, untrustedContentHint: false, consequentialHint: true });
   assert.equal(place.description, domain.toolMap.get('place_order').description);
   assert.equal(place.inputSchema.examples, undefined);
+
+  const cleaned = portableSchema({
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    $id: 'test',
+    $defs: { x: { type: 'string' } },
+    examples: [{ limit: 10 }],
+    type: 'object',
+    properties: {
+      limit: { type: 'integer', default: 20 },
+      includeAll: { type: 'boolean', default: false },
+      offset: { type: 'integer', default: 0 },
+      nested: {
+        type: 'object',
+        properties: {
+          currency: { type: 'string', default: 'USD' },
+        },
+      },
+    },
+  });
+  assert.equal(cleaned.$schema, undefined);
+  assert.equal(cleaned.$id, undefined);
+  assert.equal(cleaned.$defs, undefined);
+  assert.equal(cleaned.examples, undefined);
+  assert.equal(cleaned.properties.limit.default, 20);
+  assert.equal(cleaned.properties.includeAll.default, false);
+  assert.equal(cleaned.properties.offset.default, 0);
+  assert.equal(cleaned.properties.nested.properties.currency.default, 'USD');
 });
 
 test('prepareWebmcpEvalsSuite strips catalog metadata and inherits default tool mocks', () => {
@@ -143,11 +171,27 @@ test('buildWebmcpEvalsArgs forwards CLI options to webmcp-evals local', () => {
 });
 
 test('all domain evals.json files are valid native webmcp-evals suites', async () => {
+  const countDefaults = (node) => {
+    if (Array.isArray(node)) return node.reduce((sum, item) => sum + countDefaults(item), 0);
+    if (!node || typeof node !== 'object') return 0;
+    let count = Object.prototype.hasOwnProperty.call(node, 'default') ? 1 : 0;
+    for (const [k, v] of Object.entries(node)) {
+      if (k !== 'default') count += countDefaults(v);
+    }
+    return count;
+  };
   const { domains } = await loadCatalog();
   let totalCases = 0;
+  let totalInputDefaults = 0;
   for (const d of domains.values()) {
     const schema = toWebmcpEvalsSchema(d);
     assert.equal(schema.tools.length, d.tools.length);
+    for (let i = 0; i < d.tools.length; i++) {
+      const rawDefaults = countDefaults(d.tools[i].inputSchema);
+      const exportedDefaults = countDefaults(schema.tools[i].inputSchema);
+      assert.equal(exportedDefaults, rawDefaults, `${d.id}.${d.tools[i].name} dropped default values`);
+      totalInputDefaults += exportedDefaults;
+    }
     const prepared = prepareWebmcpEvalsSuite(d);
     assert.equal(prepared.length, d.evals.length);
     for (const e of prepared) {
@@ -160,4 +204,5 @@ test('all domain evals.json files are valid native webmcp-evals suites', async (
     totalCases += prepared.length;
   }
   assert.ok(totalCases > 0);
+  assert.ok(totalInputDefaults > 0);
 });

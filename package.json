@@ -43,6 +43,6 @@
     "evals"
   ],
   "devDependencies": {
-    "webmcp-evals": "^0.2.0"
+    "webmcp-evals": "^0.2.1"
   }
 }

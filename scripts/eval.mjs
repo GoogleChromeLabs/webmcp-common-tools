@@ -38,7 +38,7 @@ export const WEBMCP_BACKENDS = new Set(['vercel', 'gemini', 'ollama']);
 
 /** Strip draft-2020-12 keywords that some provider tool-schema compilers reject. */
 export function portableSchema(schema) {
-  const drop = new Set(['$schema', '$id', 'examples', '$defs', 'default']);
+  const drop = new Set(['$schema', '$id', 'examples', '$defs']);
   const walk = (s) => {
     if (Array.isArray(s)) return s.map(walk);
     if (!s || typeof s !== 'object') return s;
