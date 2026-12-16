@@ -8,7 +8,7 @@ Two layers keep the catalog honest. Every `domains/<id>/evals.json` file is auth
 
 | Step | What it proves |
 |---|---|
-| `validate` | Names, annotations, Schema.org terms, param safety, example validity, CUJ bindings and optimality, eval-file structure, `inputSchema` arg validation, and ID dataflow consistency across all 244 cases |
+| `validate` | Names, annotations, Schema.org terms, param safety, example validity, CUJ bindings and optimality, eval-file structure, `inputSchema` arg validation, and ID dataflow consistency across all eval cases |
 | `analyze --strict` | Every CUJ equals the planner optimum; no orphan or uncovered tools |
 | `generate --check` | Generated docs / catalog are up to date |
 | `node --test` | Library unit tests + whole-catalog integration test |
@@ -36,7 +36,7 @@ npm run eval -- --backend ollama --model qwen2.5:14b --domain weather
 #   --analyze                          (runs webmcp-evals LLM failure analysis)
 ```
 
-`scripts/eval.mjs` uses `./node_modules/.bin/webmcp-evals` when installed, or falls back to `npx --yes webmcp-evals`.
+`scripts/eval.mjs` uses `./node_modules/.bin/webmcp-evals` when installed, or falls back to `npx --yes webmcp-evals@<range>` pinned to the `devDependencies` version in `package.json`.
 
 ### Running `webmcp-evals` directly against a live site
 

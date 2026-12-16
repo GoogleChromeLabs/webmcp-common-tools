@@ -25,7 +25,7 @@
 //   ANTHROPIC_API_KEY=... npm run eval -- --domain lodging --model anthropic:claude-sonnet-4-5
 //   npm run eval -- --backend ollama --model qwen2.5:14b --domain weather
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -35,6 +35,8 @@ import { parseCli, red, dim } from '../lib/cli.mjs';
 
 export const DEFAULT_TODAY = '2026-09-30';
 export const WEBMCP_BACKENDS = new Set(['vercel', 'gemini', 'ollama']);
+const PKG = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+export const WEBMCP_EVALS_SPEC = `webmcp-evals@${PKG.devDependencies['webmcp-evals']}`;
 
 /** Strip draft-2020-12 keywords that some provider tool-schema compilers reject. */
 export function portableSchema(schema) {
@@ -120,11 +122,11 @@ export function prepareWebmcpEvalsSuite(domain, cases = domain.evals) {
   });
 }
 
-/** Resolve local `node_modules/.bin/webmcp-evals`, falling back to `npx --yes webmcp-evals`. */
+/** Resolve local `node_modules/.bin/webmcp-evals`, falling back to `npx --yes webmcp-evals@<range>`. */
 export function resolveWebmcpEvalsBin(root = ROOT) {
   const localBin = path.join(root, 'node_modules', '.bin', 'webmcp-evals');
   if (existsSync(localBin)) return { command: localBin, prefixArgs: [] };
-  return { command: 'npx', prefixArgs: ['--yes', 'webmcp-evals'] };
+  return { command: 'npx', prefixArgs: ['--yes', WEBMCP_EVALS_SPEC] };
 }
 
 /** Build the argv array passed to `webmcp-evals local`. */

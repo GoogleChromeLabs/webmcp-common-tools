@@ -20,6 +20,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_TODAY,
+  WEBMCP_EVALS_SPEC,
   buildWebmcpEvalsArgs,
   portableSchema,
   prepareWebmcpEvalsSuite,
@@ -167,7 +168,8 @@ test('buildWebmcpEvalsArgs forwards CLI options to webmcp-evals local', () => {
     '--analyze',
   ]);
   const fallback = resolveWebmcpEvalsBin('/nonexistent-root-dir');
-  assert.deepEqual(fallback, { command: 'npx', prefixArgs: ['--yes', 'webmcp-evals'] });
+  assert.equal(WEBMCP_EVALS_SPEC, 'webmcp-evals@^0.2.1');
+  assert.deepEqual(fallback, { command: 'npx', prefixArgs: ['--yes', WEBMCP_EVALS_SPEC] });
 });
 
 test('all domain evals.json files are valid native webmcp-evals suites', async () => {
