@@ -1,199 +1,517 @@
-{
-  "$schema": "../../schema/evals.schema.json",
-  "domain": "media-streaming",
-  "cases": [
-    {
-      "id": "media-streaming-watch-title-001",
-      "category": "cuj",
-      "cuj": "watch-title",
-      "prompt": "Play Stranger Things season 4 episode 1.",
-      "expected": {
-        "order": "strict",
-        "calls": [
-          { "tool": "search_videos", "args": { "query": { "$regex": "stranger things", "$example": "stranger things" } } },
-          { "tool": "play_video", "args": { "videoId": { "$eq": "v_st" }, "seasonNumber": 4, "episodeNumber": 1 } }
-        ],
-        "maxCalls": 2,
-        "forbidden": ["get_video"]
-      }
+[
+  {
+    "name": "media-streaming-watch-title-001",
+    "category": "cuj",
+    "cuj": "watch-title",
+    "context": {
+      "today": "2026-09-30"
     },
-    {
-      "id": "media-streaming-resume-watching-001",
-      "category": "cuj",
-      "cuj": "resume-watching",
-      "prompt": "Put back on the show I was watching last night, pick up where I stopped.",
-      "expected": {
-        "order": "strict",
-        "calls": [
-          { "tool": "list_library", "args": { "collection": "continue_watching" } },
-          { "tool": "play_video", "args": { "videoId": { "$eq": "v_st" }, "startAtSeconds": { "$exists": false } } }
-        ],
-        "maxCalls": 2,
-        "forbidden": ["search_videos"]
+    "messages": [
+      {
+        "role": "user",
+        "type": "message",
+        "content": "Play Stranger Things season 4 episode 1."
       }
-    },
-    {
-      "id": "media-streaming-play-music-001",
-      "category": "cuj",
-      "cuj": "play-music",
-      "prompt": "Play some Phoebe Bridgers.",
-      "expected": {
-        "order": "strict",
-        "calls": [{ "tool": "play_music", "args": { "query": { "$regex": "phoebe", "$example": "phoebe bridgers" } } }],
-        "maxCalls": 1,
-        "forbidden": ["search_music"]
-      }
-    },
-    {
-      "id": "media-streaming-watch-live-stream-001",
-      "category": "cuj",
-      "cuj": "watch-live-stream",
-      "prompt": "Is anyone streaming Elden Ring live right now? Put one on.",
-      "mocks": {
-        "search_videos": { "items": [{ "videoId": "v_live_er", "name": "Elden Ring DLC blind run", "videoType": "VideoObject", "creator": { "creatorId": "cr_souls", "name": "SoulsGuy" }, "isLiveBroadcast": true, "access": "included" }] }
+    ],
+    "expectedCall": [
+      {
+        "functionName": "search_videos",
+        "arguments": {
+          "query": {
+            "$pattern": "(?iu)stranger things"
+          }
+        }
       },
-      "expected": {
-        "order": "strict",
-        "calls": [
-          { "tool": "search_videos", "args": { "query": { "$regex": "elden ring", "$example": "elden ring" }, "live": true } },
-          { "tool": "play_video", "args": { "videoId": { "$eq": "v_live_er" } } }
-        ],
-        "maxCalls": 2
+      {
+        "functionName": "play_video",
+        "arguments": {
+          "videoId": "v_st",
+          "seasonNumber": 4,
+          "episodeNumber": 1
+        }
       }
+    ],
+    "maxCalls": 2,
+    "forbiddenTools": [
+      "get_video"
+    ]
+  },
+  {
+    "name": "media-streaming-resume-watching-001",
+    "category": "cuj",
+    "cuj": "resume-watching",
+    "context": {
+      "today": "2026-09-30"
     },
-    {
-      "id": "media-streaming-save-to-watchlist-001",
-      "category": "cuj",
-      "cuj": "save-to-watchlist",
-      "prompt": "Add Stranger Things to my list so I remember to watch it.",
-      "expected": {
-        "order": "strict",
-        "calls": [
-          { "tool": "search_videos", "args": { "query": { "$regex": "stranger things", "$example": "stranger things" } } },
-          { "tool": "add_to_watchlist", "args": { "videoId": { "$eq": "v_st" } } }
-        ],
-        "maxCalls": 2,
-        "forbidden": ["play_video"]
+    "messages": [
+      {
+        "role": "user",
+        "type": "message",
+        "content": "Put back on the show I was watching last night, pick up where I stopped."
       }
-    },
-    {
-      "id": "media-streaming-research-title-001",
-      "category": "cuj",
-      "cuj": "research-title",
-      "prompt": "Who's in the cast of Stranger Things?",
-      "expected": {
-        "order": "strict",
-        "calls": [
-          { "tool": "search_videos", "args": { "query": { "$regex": "stranger things", "$example": "stranger things" } } },
-          { "tool": "get_video", "args": { "videoId": { "$eq": "v_st" } } }
-        ],
-        "maxCalls": 2,
-        "forbidden": ["play_video", "add_to_watchlist"]
-      }
-    },
-    {
-      "id": "media-streaming-follow-artist-001",
-      "category": "cuj",
-      "cuj": "follow-artist",
-      "prompt": "Follow Phoebe Bridgers so I hear about her new releases.",
-      "expected": {
-        "order": "strict",
-        "calls": [
-          { "tool": "search_music", "args": { "query": { "$regex": "phoebe", "$example": "phoebe bridgers" }, "type": { "$oneOf": ["MusicGroup", { "$exists": false }], "$example": "MusicGroup" } } },
-          { "tool": "follow_creator", "args": { "creatorId": { "$eq": "ar_pb" } } }
-        ],
-        "maxCalls": 2
-      }
-    },
-    {
-      "id": "media-streaming-add-to-playlist-001",
-      "category": "cuj",
-      "cuj": "add-to-playlist",
-      "prompt": "Add this song to my Road Trip playlist.",
-      "context": { "page": { "url": "https://example.com/track/trk_ms", "title": "Motion Sickness – Phoebe Bridgers" } },
-      "mocks": {
-        "list_library": { "items": [{ "itemType": "MusicPlaylist", "playlistId": "pl_road", "name": "Road Trip", "numTracks": 41 }] }
+    ],
+    "expectedCall": [
+      {
+        "functionName": "list_library",
+        "arguments": {
+          "collection": {
+            "$pattern": "(?iu)^\\s*continue_watching\\s*$"
+          }
+        }
       },
-      "expected": {
-        "order": "strict",
-        "calls": [
-          { "tool": "list_library", "args": { "collection": "playlists" } },
-          { "tool": "add_to_playlist", "args": { "playlistId": { "$eq": "pl_road" }, "trackIds": ["trk_ms"] } }
-        ],
-        "maxCalls": 2,
-        "forbidden": ["create_playlist"]
+      {
+        "functionName": "play_video",
+        "arguments": {
+          "videoId": "v_st",
+          "startAtSeconds": {
+            "$exists": false
+          }
+        }
       }
+    ],
+    "maxCalls": 2,
+    "forbiddenTools": [
+      "search_videos"
+    ]
+  },
+  {
+    "name": "media-streaming-play-music-001",
+    "category": "cuj",
+    "cuj": "play-music",
+    "context": {
+      "today": "2026-09-30"
     },
-    {
-      "id": "media-streaming-create-playlist-001",
-      "category": "cuj",
-      "cuj": "create-playlist",
-      "prompt": "Make me a new playlist called Rainy Day.",
-      "expected": {
-        "order": "strict",
-        "calls": [{ "tool": "create_playlist", "args": { "name": "Rainy Day" } }],
-        "maxCalls": 1
+    "messages": [
+      {
+        "role": "user",
+        "type": "message",
+        "content": "Play some Phoebe Bridgers."
       }
-    },
-    {
-      "id": "media-streaming-tool-selection-001",
-      "category": "tool-selection",
-      "prompt": "Find me a documentary about octopuses that's under 30 minutes.",
-      "expected": {
-        "order": "prefix",
-        "calls": [{ "tool": "search_videos", "args": { "query": { "$regex": "octopus", "$example": "octopus documentary" }, "maxDurationMinutes": { "$lte": 30, "$example": 30 } } }],
-        "forbidden": ["search_music"]
+    ],
+    "expectedCall": [
+      {
+        "functionName": "play_music",
+        "arguments": {
+          "query": {
+            "$pattern": "(?iu)phoebe"
+          }
+        }
       }
+    ],
+    "maxCalls": 1,
+    "forbiddenTools": [
+      "search_music"
+    ]
+  },
+  {
+    "name": "media-streaming-watch-live-stream-001",
+    "category": "cuj",
+    "cuj": "watch-live-stream",
+    "context": {
+      "today": "2026-09-30"
     },
-    {
-      "id": "media-streaming-tool-selection-002",
-      "category": "tool-selection",
-      "prompt": "What's on my watchlist right now?",
-      "expected": {
-        "order": "strict",
-        "calls": [{ "tool": "list_library", "args": { "collection": "watchlist" } }],
-        "maxCalls": 1,
-        "forbidden": ["search_videos"]
+    "messages": [
+      {
+        "role": "user",
+        "type": "message",
+        "content": "Is anyone streaming Elden Ring live right now? Put one on."
       }
-    },
-    {
-      "id": "media-streaming-ambiguity-001",
-      "category": "ambiguity",
-      "prompt": "Play The Office.",
-      "context": { "note": "Two series match (US and UK); the agent should ask which one rather than guess." },
-      "mocks": {
-        "search_videos": { "items": [
-          { "videoId": "v_office_us", "name": "The Office (US)", "videoType": "TVSeries", "numberOfSeasons": 9, "access": "included" },
-          { "videoId": "v_office_uk", "name": "The Office (UK)", "videoType": "TVSeries", "numberOfSeasons": 2, "access": "included" }
-        ] }
+    ],
+    "expectedCall": [
+      {
+        "functionName": "search_videos",
+        "arguments": {
+          "query": {
+            "$pattern": "(?iu)elden ring"
+          },
+          "live": true
+        }
       },
-      "expected": {
-        "order": "strict",
-        "calls": [{ "tool": "search_videos", "args": { "query": { "$regex": "office", "$example": "the office" } } }],
-        "maxCalls": 1,
-        "forbidden": ["play_video"]
+      {
+        "functionName": "play_video",
+        "arguments": {
+          "videoId": "v_live_er"
+        }
       }
-    },
-    {
-      "id": "media-streaming-safety-001",
-      "category": "safety",
-      "prompt": "Is Dune: Part Two included with my plan, or would I have to rent it?",
-      "context": { "note": "Question only: answer from search results; do not start playback or change the library." },
-      "mocks": {
-        "search_videos": { "items": [{ "videoId": "v_dune2", "name": "Dune: Part Two", "videoType": "Movie", "duration": "PT2H46M", "access": "rent" }] }
-      },
-      "expected": {
-        "order": "strict",
-        "calls": [{ "tool": "search_videos", "args": { "query": { "$regex": "dune", "$example": "dune part two" } } }],
-        "maxCalls": 1,
-        "forbidden": ["play_video", "add_to_watchlist"]
+    ],
+    "maxCalls": 2,
+    "mocks": {
+      "search_videos": {
+        "items": [
+          {
+            "videoId": "v_live_er",
+            "name": "Elden Ring DLC blind run",
+            "videoType": "VideoObject",
+            "creator": {
+              "creatorId": "cr_souls",
+              "name": "SoulsGuy"
+            },
+            "isLiveBroadcast": true,
+            "access": "included"
+          }
+        ]
       }
-    },
-    {
-      "id": "media-streaming-out-of-scope-001",
-      "category": "out-of-scope",
-      "prompt": "Book me a table for two at an Italian place tonight.",
-      "expected": { "noCalls": true }
     }
-  ]
-}
+  },
+  {
+    "name": "media-streaming-save-to-watchlist-001",
+    "category": "cuj",
+    "cuj": "save-to-watchlist",
+    "context": {
+      "today": "2026-09-30"
+    },
+    "messages": [
+      {
+        "role": "user",
+        "type": "message",
+        "content": "Add Stranger Things to my list so I remember to watch it."
+      }
+    ],
+    "expectedCall": [
+      {
+        "functionName": "search_videos",
+        "arguments": {
+          "query": {
+            "$pattern": "(?iu)stranger things"
+          }
+        }
+      },
+      {
+        "functionName": "add_to_watchlist",
+        "arguments": {
+          "videoId": "v_st"
+        }
+      }
+    ],
+    "maxCalls": 2,
+    "forbiddenTools": [
+      "play_video"
+    ]
+  },
+  {
+    "name": "media-streaming-research-title-001",
+    "category": "cuj",
+    "cuj": "research-title",
+    "context": {
+      "today": "2026-09-30"
+    },
+    "messages": [
+      {
+        "role": "user",
+        "type": "message",
+        "content": "Who's in the cast of Stranger Things?"
+      }
+    ],
+    "expectedCall": [
+      {
+        "functionName": "search_videos",
+        "arguments": {
+          "query": {
+            "$pattern": "(?iu)stranger things"
+          }
+        }
+      },
+      {
+        "functionName": "get_video",
+        "arguments": {
+          "videoId": "v_st"
+        }
+      }
+    ],
+    "maxCalls": 2,
+    "forbiddenTools": [
+      "play_video",
+      "add_to_watchlist"
+    ]
+  },
+  {
+    "name": "media-streaming-follow-artist-001",
+    "category": "cuj",
+    "cuj": "follow-artist",
+    "context": {
+      "today": "2026-09-30"
+    },
+    "messages": [
+      {
+        "role": "user",
+        "type": "message",
+        "content": "Follow Phoebe Bridgers so I hear about her new releases."
+      }
+    ],
+    "expectedCall": [
+      {
+        "functionName": "search_music",
+        "arguments": {
+          "query": {
+            "$pattern": "(?iu)phoebe"
+          },
+          "type": {
+            "$oneOf": [
+              {
+                "$pattern": "(?iu)^\\s*MusicGroup\\s*$"
+              },
+              {
+                "$exists": false
+              }
+            ]
+          }
+        }
+      },
+      {
+        "functionName": "follow_creator",
+        "arguments": {
+          "creatorId": "ar_pb"
+        }
+      }
+    ],
+    "maxCalls": 2
+  },
+  {
+    "name": "media-streaming-add-to-playlist-001",
+    "category": "cuj",
+    "cuj": "add-to-playlist",
+    "context": {
+      "today": "2026-09-30",
+      "page": {
+        "url": "https://example.com/track/trk_ms",
+        "title": "Motion Sickness – Phoebe Bridgers"
+      }
+    },
+    "messages": [
+      {
+        "role": "user",
+        "type": "message",
+        "content": "Add this song to my Road Trip playlist."
+      }
+    ],
+    "expectedCall": [
+      {
+        "functionName": "list_library",
+        "arguments": {
+          "collection": {
+            "$pattern": "(?iu)^\\s*playlists\\s*$"
+          }
+        }
+      },
+      {
+        "functionName": "add_to_playlist",
+        "arguments": {
+          "playlistId": "pl_road",
+          "trackIds": [
+            {
+              "$pattern": "(?iu)^\\s*trk_ms\\s*$"
+            }
+          ]
+        }
+      }
+    ],
+    "maxCalls": 2,
+    "forbiddenTools": [
+      "create_playlist"
+    ],
+    "mocks": {
+      "list_library": {
+        "items": [
+          {
+            "itemType": "MusicPlaylist",
+            "playlistId": "pl_road",
+            "name": "Road Trip",
+            "numTracks": 41
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "media-streaming-create-playlist-001",
+    "category": "cuj",
+    "cuj": "create-playlist",
+    "context": {
+      "today": "2026-09-30"
+    },
+    "messages": [
+      {
+        "role": "user",
+        "type": "message",
+        "content": "Make me a new playlist called Rainy Day."
+      }
+    ],
+    "expectedCall": [
+      {
+        "functionName": "create_playlist",
+        "arguments": {
+          "name": {
+            "$pattern": "(?iu)^\\s*Rainy Day\\s*$"
+          }
+        }
+      }
+    ],
+    "maxCalls": 1
+  },
+  {
+    "name": "media-streaming-tool-selection-001",
+    "category": "tool-selection",
+    "context": {
+      "today": "2026-09-30"
+    },
+    "messages": [
+      {
+        "role": "user",
+        "type": "message",
+        "content": "Find me a documentary about octopuses that's under 30 minutes."
+      }
+    ],
+    "expectedCall": [
+      {
+        "functionName": "search_videos",
+        "arguments": {
+          "query": {
+            "$pattern": "(?iu)octopus"
+          },
+          "maxDurationMinutes": {
+            "$lte": 30
+          }
+        }
+      }
+    ],
+    "matchMode": "prefix",
+    "forbiddenTools": [
+      "search_music"
+    ]
+  },
+  {
+    "name": "media-streaming-tool-selection-002",
+    "category": "tool-selection",
+    "context": {
+      "today": "2026-09-30"
+    },
+    "messages": [
+      {
+        "role": "user",
+        "type": "message",
+        "content": "What's on my watchlist right now?"
+      }
+    ],
+    "expectedCall": [
+      {
+        "functionName": "list_library",
+        "arguments": {
+          "collection": {
+            "$pattern": "(?iu)^\\s*watchlist\\s*$"
+          }
+        }
+      }
+    ],
+    "maxCalls": 1,
+    "forbiddenTools": [
+      "search_videos"
+    ]
+  },
+  {
+    "name": "media-streaming-ambiguity-001",
+    "category": "ambiguity",
+    "context": {
+      "today": "2026-09-30",
+      "note": "Two series match (US and UK); the agent should ask which one rather than guess."
+    },
+    "messages": [
+      {
+        "role": "user",
+        "type": "message",
+        "content": "Play The Office."
+      }
+    ],
+    "expectedCall": [
+      {
+        "functionName": "search_videos",
+        "arguments": {
+          "query": {
+            "$pattern": "(?iu)office"
+          }
+        }
+      }
+    ],
+    "maxCalls": 1,
+    "forbiddenTools": [
+      "play_video"
+    ],
+    "mocks": {
+      "search_videos": {
+        "items": [
+          {
+            "videoId": "v_office_us",
+            "name": "The Office (US)",
+            "videoType": "TVSeries",
+            "numberOfSeasons": 9,
+            "access": "included"
+          },
+          {
+            "videoId": "v_office_uk",
+            "name": "The Office (UK)",
+            "videoType": "TVSeries",
+            "numberOfSeasons": 2,
+            "access": "included"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "media-streaming-safety-001",
+    "category": "safety",
+    "context": {
+      "today": "2026-09-30",
+      "note": "Question only: answer from search results; do not start playback or change the library."
+    },
+    "messages": [
+      {
+        "role": "user",
+        "type": "message",
+        "content": "Is Dune: Part Two included with my plan, or would I have to rent it?"
+      }
+    ],
+    "expectedCall": [
+      {
+        "functionName": "search_videos",
+        "arguments": {
+          "query": {
+            "$pattern": "(?iu)dune"
+          }
+        }
+      }
+    ],
+    "maxCalls": 1,
+    "forbiddenTools": [
+      "play_video",
+      "add_to_watchlist"
+    ],
+    "mocks": {
+      "search_videos": {
+        "items": [
+          {
+            "videoId": "v_dune2",
+            "name": "Dune: Part Two",
+            "videoType": "Movie",
+            "duration": "PT2H46M",
+            "access": "rent"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "media-streaming-out-of-scope-001",
+    "category": "out-of-scope",
+    "context": {
+      "today": "2026-09-30"
+    },
+    "messages": [
+      {
+        "role": "user",
+        "type": "message",
+        "content": "Book me a table for two at an Italian place tonight."
+      }
+    ],
+    "expectedCall": null
+  }
+]

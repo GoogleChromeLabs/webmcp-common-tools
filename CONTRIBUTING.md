@@ -7,7 +7,7 @@ Thanks for helping make agent tool-calling on the web more consistent.
 * **Improve a domain.** Better descriptions, missing optional params, a faster CUJ path, more realistic eval cases.
 * **Add a CUJ.** Show that it's common across at least two exemplar sites (see `research/top-origins.json`).
 * **Add a domain.** Open an issue first with 3+ exemplar origins, the top CUJs and the Schema.org types involved.
-* **Report live-eval results.** Run a model adapter and share the `reports/*.md` output, especially failures.
+* **Report live-eval results.** Run `npm run eval` and share the `webmcp-evals` HTML/JSON report output, especially failures.
 
 ## Workflow
 
@@ -17,7 +17,6 @@ Thanks for helping make agent tool-calling on the web more consistent.
 
    ```bash
    npm run validate -- --domain <id>
-   npm run eval -- --adapter golden --domain <id>
    npm run generate
    npm run check
    ```
