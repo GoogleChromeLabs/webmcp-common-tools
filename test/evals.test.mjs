@@ -168,7 +168,7 @@ test('buildWebmcpEvalsArgs forwards CLI options to webmcp-evals local', () => {
     '--analyze',
   ]);
   const fallback = resolveWebmcpEvalsBin('/nonexistent-root-dir');
-  assert.equal(WEBMCP_EVALS_SPEC, 'webmcp-evals@^0.2.1');
+  assert.equal(WEBMCP_EVALS_SPEC, 'webmcp-evals@^0.2.2');
   assert.deepEqual(fallback, { command: 'npx', prefixArgs: ['--yes', WEBMCP_EVALS_SPEC] });
 });
 
